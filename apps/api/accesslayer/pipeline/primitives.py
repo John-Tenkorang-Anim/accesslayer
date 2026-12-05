@@ -96,6 +96,11 @@ class Line:
     bold: bool
     chars: int
     math_font_chars: int = 0
+    italic: bool = False
+    rotated: bool = False
+    font: str = ""
+    """Name of the font covering most characters (used to tell typefaces apart)."""
+    """Text that does not run left to right: margin watermarks, rotated axis labels."""
 
 
 TextOrigin = Literal["text_layer", "ocr"]
@@ -139,6 +144,17 @@ class TextBlock:
         return self.chars > 0 and bold_chars / self.chars > 0.6
 
     @property
+    def font(self) -> str:
+        weights: dict[str, int] = {}
+        for line in self.lines:
+            weights[line.font] = weights.get(line.font, 0) + line.chars
+        return max(weights, key=lambda k: weights[k]) if weights else ""
+
+    @property
+    def rotated(self) -> bool:
+        return all(line.rotated for line in self.lines)
+
+    @property
     def math_font_ratio(self) -> float:
         return sum(line.math_font_chars for line in self.lines) / self.chars if self.chars else 0.0
 
@@ -159,6 +175,8 @@ class PageContent:
     drawing_rects: list[Rect] = field(default_factory=list)
     needs_ocr: bool = False
     ocr_unavailable: bool = False
+    cover_sheet: bool = False
+    """A publisher's download/terms page; its text is left out of the reader."""
 
     @property
     def rect(self) -> Rect:

@@ -24,8 +24,13 @@ import pymupdf
 from accesslayer.db import JobState
 from accesslayer.ir.schema import Issue, SemanticDocument
 from accesslayer.ir.validate import validate
-from accesslayer.pipeline.artifacts import remove_page_furniture
+from accesslayer.pipeline.artifacts import (
+    merge_drop_caps,
+    remove_cover_sheets,
+    remove_page_furniture,
+)
 from accesslayer.pipeline.build import PageLayout, build_document
+from accesslayer.pipeline.classify import body_font_size
 from accesslayer.pipeline.extract import extract_page, open_pdf, page_needs_ocr, try_ocr_textpage
 from accesslayer.pipeline.figures import detect_figures
 from accesslayer.pipeline.primitives import PageContent
@@ -33,7 +38,7 @@ from accesslayer.pipeline.tables import detect_tables
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "0.1.0"
+PIPELINE_VERSION = "0.2.0"
 
 
 class Progress(Protocol):
@@ -99,10 +104,22 @@ def run_pipeline(
                     "so they do not interrupt reading.",
                 )
             )
+        covers = remove_cover_sheets(pages)
+        if covers:
+            issues.append(
+                Issue(
+                    code="cover_sheet_removed",
+                    severity="info",
+                    message=f"Page(s) {_page_list(covers)} are a publisher's download page "
+                    "(links and terms of use), so they were left out of the reading view.",
+                )
+            )
+        body_size = body_font_size(pages)
+        merge_drop_caps(pages, body_size)
         layouts = []
         for page, content in zip(pdf, pages, strict=True):
             tables = detect_tables(page) if not content.ocr_unavailable else []
-            figures = detect_figures(content, exclude=[t.rect for t in tables])
+            figures = detect_figures(content, exclude=[t.rect for t in tables], body_size=body_size)
             layouts.append(PageLayout(content=content, tables=tables, figures=figures))
 
         # --- SEMANTIC_PROCESSING ------------------------------------------------------

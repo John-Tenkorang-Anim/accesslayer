@@ -184,3 +184,151 @@ def scanned_page_pdf() -> bytes:
     data = doc.tobytes()
     doc.close()
     return data
+
+
+# --- A magazine-style journal article ---------------------------------------------
+#
+# Reproduces the layout habits of journals such as Science or Nature that broke
+# the first version of the pipeline: an unlabeled abstract in another typeface,
+# a drop cap, bold / bold-italic section headings at body size, a vector chart
+# with tick labels and a caption beside it, invisible white boxes behind text,
+# a sideways "Downloaded from" watermark, "1." numbered references and a
+# publisher cover sheet at the end.
+
+ARTICLE_TITLE = "Fake signals in a small network"
+WATERMARK = "Downloaded from journals.example.org on May 1, 2020"
+
+
+def _watermark(page: pymupdf.Page) -> None:
+    page.insert_text((PAGE_W - 20, 600), WATERMARK, fontsize=8, rotate=90)
+
+
+def _footer(page: pymupdf.Page, number: int) -> None:
+    page.insert_text(
+        (MARGIN, PAGE_H - 24), f"Doe et al., Journal 3, 1-9 (2020)  {number} of 3", fontsize=7
+    )
+
+
+def journal_article() -> bytes:
+    doc = pymupdf.open()
+    full = PAGE_W - 2 * MARGIN
+
+    # --- Page 1 -----------------------------------------------------------------
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    page.insert_text((MARGIN, 30), "RESEARCH", fontsize=8, fontname="hebo")
+    _footer(page, 1)
+    _watermark(page)
+    # An invisible white box behind the title block, as layout tools draw.
+    page.draw_rect(pymupdf.Rect(MARGIN, 50, PAGE_W - MARGIN, 200), color=None, fill=(1, 1, 1))
+
+    y = _text(page, MARGIN, 56, full, ARTICLE_TITLE, size=20, bold=True)
+    y = _text(page, MARGIN, y, full, "Jane Doe, Ravi Patel, Mei Chen", size=9, bold=True)
+    abstract = (
+        "We study how false signals travel through a small network of observers. Most "
+        "exposure came from a handful of sources, and a small share of observers accounted "
+        "for most of the sharing. Observers who were older and more engaged saw more false "
+        "signals, but mainstream sources still dominated what everyone saw overall."
+    )
+    y = _text(page, MARGIN, y + 4, full, abstract, size=9, bold=False) + 6
+    # The body uses a serif typeface; the abstract above is sans-serif.
+
+    page.insert_text((MARGIN, y + 30), "I", fontsize=40, fontname="tiro")
+    y = _text(
+        page,
+        MARGIN + 18,
+        y,
+        full - 18,
+        "n 1925, a magazine warned that new technology made it hard to tell rumor from fact. "
+        "A century later the same worry is back, and we measure it directly in this study of "
+        "observers and the sources they follow over several months.",
+        size=BODY,
+    )
+    page.insert_text((MARGIN, y + 6), "Results", fontsize=BODY, fontname="hebo")
+    page.insert_text(
+        (MARGIN, y + 20), "Prevalence and concentration", fontsize=BODY, fontname="hebi"
+    )
+    y = _text_serif(
+        page,
+        MARGIN,
+        y + 26,
+        full,
+        "Exposure was highly concentrated: one percent of observers saw most false signals, "
+        "as the daily series in Fig. 1 shows for the whole period of the study.",
+    )
+
+    # Fig. 1: a vector bar chart with tick labels, a rotated axis title, and a
+    # caption in the margin column beside it.
+    chart = pymupdf.Rect(220, 470, PAGE_W - MARGIN, 640)
+    page.draw_line(chart.bl, chart.br, color=(0, 0, 0), width=0.8)
+    page.draw_line(chart.bl, chart.tl, color=(0, 0, 0), width=0.8)
+    for i in range(24):
+        h = 30 + (i * 37) % 120
+        x = chart.x0 + 6 + i * 13
+        page.draw_rect(
+            pymupdf.Rect(x, chart.y1 - h, x + 9, chart.y1), color=None, fill=(0.9, 0.4, 0.1)
+        )
+    for i, tick in enumerate(["0%", "2%", "4%", "6%"]):
+        page.insert_text((chart.x0 - 16, chart.y1 - i * 40), tick, fontsize=6)
+    page.insert_text(
+        (chart.x0 + 4, chart.y1 + 9), "1 8 15 22 29 5 12 19 26 August September", fontsize=6
+    )
+    page.insert_text((chart.x0 - 22, chart.y1 - 20), "Share of exposures", fontsize=6, rotate=90)
+    _text(
+        page,
+        MARGIN,
+        470,
+        150,
+        "Fig. 1. Daily share of false signals. Bars show the percentage of all exposures that "
+        "came from false sources on each day of the study, summed across all observers.",
+        size=8,
+    )
+
+    # --- Page 2 -----------------------------------------------------------------
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    page.insert_text((MARGIN, 30), "RESEARCH | RESEARCH ARTICLE", fontsize=8, fontname="hebo")
+    _footer(page, 2)
+    _watermark(page)
+    y = _text_serif(
+        page,
+        MARGIN,
+        60,
+        full,
+        "These results suggest that platforms could focus on the few sources that matter most.",
+    )
+    page.insert_text((MARGIN, y + 10), "REFERENCES AND NOTES", fontsize=8, fontname="hebo")
+    _text(
+        page,
+        MARGIN,
+        y + 16,
+        full,
+        "1. A. Author, J. Things 3, 1-5 (2001). 2. B. Writer, Proc. Stuff 12, 20-30 (2010). "
+        "3. C. Person, Collected Works, Vol. 4. Big Book (Press, 2012). "
+        "4. D. Last, Nature 1, 1 (2020).",
+        size=8,
+    )
+
+    # --- Page 3: the publisher's cover sheet -------------------------------------
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    _footer(page, 3)
+    _watermark(page)
+    _text(page, MARGIN, 80, full, ARTICLE_TITLE, size=12, bold=True)
+    _text(page, MARGIN, 120, full, "ARTICLE TOOLS http://journals.example.org/content/3/1", size=8)
+    _text(
+        page,
+        MARGIN,
+        160,
+        full,
+        "PERMISSIONS http://journals.example.org/help/reprints-and-permissions",
+        size=8,
+    )
+    _text(page, MARGIN, 200, full, "Use of this article is subject to the Terms of Service", size=8)
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _text_serif(page: pymupdf.Page, x: float, y: float, w: float, text: str) -> float:
+    rect = pymupdf.Rect(x, y, x + w, y + 400)
+    leftover = page.insert_textbox(rect, text, fontsize=BODY, fontname="tiro")
+    return y + (400 - leftover if leftover >= 0 else 400) + BODY * 0.8

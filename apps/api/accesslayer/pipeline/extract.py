@@ -101,60 +101,147 @@ def extract_page(
         if Rect.from_any(info["bbox"]).width > 1
     ]
     try:
-        content.drawing_rects = [Rect.from_any(r) for r in page.cluster_drawings()]
+        content.drawing_rects = _figure_drawings(page)
     except Exception as exc:  # malformed drawing commands should not sink the page
         log.warning("Could not analyse drawings on page %s: %s", number, exc)
     return content
 
 
+RULE_THICKNESS = 2.0
+RULE_MIN_LENGTH = 100.0
+
+
+def _figure_drawings(page: pymupdf.Page) -> list[Rect]:
+    """Cluster vector drawings into candidate figure regions.
+
+    Two kinds of drawing are left out first, because they are page layout and,
+    if kept, glue a chart to the text around it:
+
+    * long thin lines: column rules, the lines above and below an abstract;
+    * invisible white boxes that layout tools draw behind text blocks.
+    """
+    drawings = [
+        d
+        for d in page.get_drawings()
+        if not _is_rule(Rect.from_any(d["rect"])) and not _is_invisible(d)
+    ]
+    if not drawings:
+        return []
+    return [Rect.from_any(r) for r in page.cluster_drawings(drawings=drawings)]
+
+
+def _is_white(color) -> bool:
+    return color is not None and all(c > 0.97 for c in color)
+
+
+def _is_invisible(drawing: dict) -> bool:
+    """White fill with no visible outline: a background, not a picture."""
+    fill, stroke = drawing.get("fill"), drawing.get("color")
+    return _is_white(fill) and (stroke is None or _is_white(stroke))
+
+
+def _is_rule(r: Rect) -> bool:
+    return (r.height < RULE_THICKNESS and r.width > RULE_MIN_LENGTH) or (
+        r.width < RULE_THICKNESS and r.height > RULE_MIN_LENGTH
+    )
+
+
+# Font names such as "AdvTTf99636c8.B", "Times-BoldItalic" or "Arial,Bold" carry
+# the style even when the PDF's font flags do not.
+_BOLD_NAME = re.compile(r"(bold|black|heavy|semibold|[.,+-](B|BI|BdIt|Bd)$)", re.I)
+_ITALIC_NAME = re.compile(r"(italic|oblique|[.,+-](I|BI|It|BdIt)$)", re.I)
+_CAPTION_START = re.compile(r"^\s*(fig(ure)?|table|tab)\.?\s*\d", re.I)
+
+
 def _lines_of(block: dict) -> list[Line]:
     lines: list[Line] = []
     for raw in block.get("lines", []):
-        spans = [s for s in raw.get("spans", []) if s.get("text", "").strip()]
-        if not spans:
+        spans = raw.get("spans", [])
+        visible = [s for s in spans if s.get("text", "").strip()]
+        if not visible:
             continue
-        text = "".join(s["text"] for s in spans)
-        chars = sum(len(s["text"].strip()) for s in spans)
+        chars = sum(len(s["text"].strip()) for s in visible)
         size_weights: dict[float, int] = {}
-        bold_chars = math_chars = 0
-        for span in spans:
+        font_weights: dict[str, int] = {}
+        bold_chars = italic_chars = math_chars = 0
+        for span in visible:
             n = len(span["text"].strip())
-            size_weights[round(span["size"], 1)] = size_weights.get(round(span["size"], 1), 0) + n
+            size = round(span["size"], 1)
+            size_weights[size] = size_weights.get(size, 0) + n
             font = span.get("font", "")
-            if span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD or re.search(
-                r"bold|black|heavy|semibold", font, re.I
-            ):
+            font_weights[font] = font_weights.get(font, 0) + n
+            flags = span.get("flags", 0)
+            if flags & pymupdf.TEXT_FONT_BOLD or _BOLD_NAME.search(font):
                 bold_chars += n
+            if flags & pymupdf.TEXT_FONT_ITALIC or _ITALIC_NAME.search(font):
+                italic_chars += n
             if _MATH_FONT.search(font):
                 math_chars += n
+        dx, dy = raw.get("dir", (1.0, 0.0))
         lines.append(
             Line(
-                text=text,
+                text=_span_text(spans),
                 rect=Rect.from_any(raw["bbox"]),
                 size=max(size_weights, key=lambda k: size_weights[k]),
-                bold=chars > 0 and bold_chars / chars > 0.6,
+                bold=bold_chars / chars > 0.6,
+                italic=italic_chars / chars > 0.6,
                 chars=chars,
                 math_font_chars=math_chars,
+                rotated=abs(dy) > 0.1 or dx < 0,
+                font=max(font_weights, key=lambda k: font_weights[k]),
             )
         )
     return lines
 
 
+def _span_text(spans: list[dict]) -> str:
+    """Join the spans of a line, restoring word spaces the PDF left implicit.
+
+    Many publishers (justified text, InDesign exports) store each space as its
+    own span, or position words without any space character at all. A visible
+    gap of more than about a sixth of the font size is a word break.
+    """
+    out = ""
+    previous: dict | None = None
+    for span in spans:
+        text = span.get("text", "")
+        if not text:
+            continue
+        if previous is not None and out and not out[-1].isspace() and not text[0].isspace():
+            gap = span["bbox"][0] - previous["bbox"][2]
+            if gap > max(span.get("size", 10), 1) * 0.17:
+                out += " "
+        out += text
+        previous = span
+    return out
+
+
 def _split_block(lines: list[Line], page: int, origin: TextOrigin) -> list[TextBlock]:
-    """Split a PDF text block where the font size or boldness changes.
+    """Split a PDF text block where the typography changes.
 
     PDF producers often put a heading and the paragraph below it into one
-    block; separating them is what lets us detect the heading at all.
+    block; separating them is what lets us detect the heading at all. A change
+    in size or weight splits; so does italic between two bold lines (a bold
+    section heading followed by a bold-italic subsection heading). Captions
+    ("Fig. 1. Bold title. Regular description...") are never split.
     """
     blocks: list[TextBlock] = []
     current: list[Line] = []
     for line in lines:
-        if current and (
-            abs(line.size - current[-1].size) > _SIZE_JUMP or line.bold != current[-1].bold
-        ):
+        in_caption = bool(current) and _CAPTION_START.match(current[0].text) is not None
+        if current and not in_caption and _style_changes(current[-1], line):
             blocks.append(TextBlock(page=page, lines=current, origin=origin))
             current = []
         current.append(line)
     if current:
         blocks.append(TextBlock(page=page, lines=current, origin=origin))
     return blocks
+
+
+def _style_changes(previous: Line, line: Line) -> bool:
+    return (
+        abs(line.size - previous.size) > _SIZE_JUMP
+        or line.bold != previous.bold
+        or (line.bold and previous.bold and line.italic != previous.italic)
+        or line.rotated != previous.rotated
+    )

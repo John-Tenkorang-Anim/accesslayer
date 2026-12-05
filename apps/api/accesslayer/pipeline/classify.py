@@ -27,7 +27,7 @@ BlockKind = Literal[
 KNOWN_SECTIONS = re.compile(
     r"^(abstract|introduction|related work|background|preliminaries|method(s|ology)?|approach|"
     r"experiments?|evaluation|results?|discussion|limitations|conclusions?|future work|"
-    r"references|bibliography|acknowledge?ments?|appendix|appendices|supplementary material)"
+    r"references|bibliography|acknowledge?ments?|appendix|appendices|supplementary materials?)"
     r"( and [a-z ]+)?$",
     re.I,
 )
@@ -45,6 +45,15 @@ _RELATION = re.compile(r"[=≠≈≡≤≥∝<>∈]")
 @dataclass
 class DocStats:
     body_size: float
+    body_font: str = ""
+
+    def is_distinct(self, block: TextBlock) -> bool:
+        """Set apart from body text: bold, another typeface, or another size."""
+        return (
+            block.bold
+            or (bool(self.body_font) and block.font != self.body_font)
+            or abs(block.size - self.body_size) >= 0.5
+        )
 
 
 @dataclass
@@ -60,6 +69,8 @@ class Classified:
     ordered: bool = False
     items: list[str] = field(default_factory=list)
     marker: str | None = None
+    distinct: bool = False
+    """Typeset unlike body text (see DocStats.is_distinct)."""
 
 
 def is_caption_text(text: str) -> bool:
@@ -74,6 +85,16 @@ def body_font_size(pages: list[PageContent]) -> float:
             for line in block.lines:
                 weights[round(line.size * 2) / 2] += line.chars
     return weights.most_common(1)[0][0] if weights else 10.0
+
+
+def body_font_name(pages: list[PageContent]) -> str:
+    """The font that covers the most characters: the body typeface."""
+    weights: Counter[str] = Counter()
+    for page in pages:
+        for block in page.blocks:
+            for line in block.lines:
+                weights[line.font] += line.chars
+    return weights.most_common(1)[0][0] if weights else ""
 
 
 def classify(block: TextBlock, page: PageContent, stats: DocStats) -> Classified:
@@ -108,6 +129,8 @@ def _heading(block: TextBlock, text: str, page, stats: DocStats) -> Classified |
         return None
     if text.endswith((",", ";")) or (text.endswith(".") and block.word_count > 6):
         return None
+    if text.count(",") >= 2:
+        return None  # a list of names or places (an author line), not a heading
 
     numbered = _NUMBERED_HEADING.match(text)
     title_part = numbered["title"] if numbered else text

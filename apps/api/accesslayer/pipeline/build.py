@@ -41,6 +41,7 @@ from accesslayer.pipeline.classify import (
     KNOWN_SECTIONS,
     Classified,
     DocStats,
+    body_font_name,
     body_font_size,
     classify,
 )
@@ -53,7 +54,10 @@ from accesslayer.pipeline.tables import DetectedTable
 CAPTION_MAX_DISTANCE_SHARE = 0.25
 """A caption is attached to a figure/table at most this share of the page height away."""
 
-_REFERENCES = re.compile(r"^(references|bibliography|works cited|literature cited)$", re.I)
+_REFERENCES = re.compile(
+    r"^(references( and notes)?|bibliography|works cited|literature cited|notes and references)$",
+    re.I,
+)
 _REFERENCE_START = re.compile(r"(?=\[\d{1,3}\]\s)")
 _TERMINAL = re.compile(r"[.!?:\"”’)\]]$")
 
@@ -84,6 +88,9 @@ class _Meta:
     size: float = 0.0
     depth: int | None = None
     page: int = 1
+    italic: bool = False
+    distinct: bool = False
+    """Set in a typeface unlike the body text (bold, or another size)."""
 
 
 class _Ids:
@@ -104,7 +111,7 @@ def build_document(
     issues: list[Issue],
 ) -> SemanticDocument:
     pages = [layout.content for layout in layouts]
-    stats = DocStats(body_size=body_font_size(pages))
+    stats = DocStats(body_size=body_font_size(pages), body_font=body_font_name(pages))
     ordered_pages = [_order_page(layout, stats) for layout in layouts]
 
     title = _extract_title(ordered_pages, layouts, stats) or fallback_title
@@ -155,8 +162,11 @@ def _order_page(layout: PageLayout, stats: DocStats) -> list[FlowItem]:
     for block in page.blocks:
         if id(block) in claimed:
             continue
+        if block.rotated:
+            continue  # sideways text outside a figure: margin watermarks ("Downloaded from...")
         inside_table = any(block.rect.overlap_ratio(t.rect) > 0.5 for t in layout.tables)
         classified = classify(block, page, stats)
+        classified.distinct = stats.is_distinct(block)
         if inside_table and classified.kind != "caption":
             continue  # its text is already in the table's cells
         items.append(FlowItem(rect=block.rect, kind="text", classified=classified))
@@ -188,6 +198,12 @@ def _extract_title(
         return None
     best = max(candidates, key=lambda it: it.classified.block.size)  # type: ignore[union-attr]
     ordered_pages[0].remove(best)
+    # Labels printed above the title ("RESEARCH", "POLITICAL SCIENCE") are not
+    # section headings: outlining them would put them before the paper starts.
+    for item in ordered_pages[0]:
+        c = item.classified
+        if c is not None and c.kind == "heading" and item.rect.y1 <= best.rect.y0:
+            c.kind = "paragraph"
     return best.classified.block.text  # type: ignore[union-attr]
 
 
@@ -195,9 +211,16 @@ def _extract_title(
 
 
 def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
-    """Pair each caption with the closest figure/table of its kind on the page."""
-    max_distance = page.height * CAPTION_MAX_DISTANCE_SHARE
+    """Pair each caption with the closest figure/table of its kind on the page.
+
+    Captions sit above, below, or beside (in the margin column next to) what
+    they describe. A caption that runs on into the next column is joined first.
+    """
     captions = [it for it in items if it.classified is not None and it.classified.kind == "caption"]
+    for cap in captions:
+        _join_caption_continuation(cap, items)
+
+    max_distance = page.height * CAPTION_MAX_DISTANCE_SHARE
     pairs: list[tuple[float, FlowItem, FlowItem]] = []
     for cap in captions:
         assert cap.classified is not None
@@ -205,9 +228,12 @@ def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
         for target in items:
             if target.kind != wanted:
                 continue
-            if cap.rect.horizontal_overlap(target.rect) <= 0:
+            if cap.rect.horizontal_overlap(target.rect) > 0:
+                distance = cap.rect.vertical_gap(target.rect)
+            elif _vertical_overlap(cap.rect, target.rect) > 0:
+                distance = _horizontal_gap(cap.rect, target.rect)  # a side caption
+            else:
                 continue
-            distance = cap.rect.vertical_gap(target.rect)
             if distance <= max_distance:
                 pairs.append((distance, cap, target))
 
@@ -220,6 +246,35 @@ def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
         items.remove(cap)
 
 
+def _join_caption_continuation(cap: FlowItem, items: list[FlowItem]) -> None:
+    """A long caption under a wide figure often continues at the top of the next column."""
+    c = cap.classified
+    assert c is not None
+    if _TERMINAL.search(c.text):
+        return
+    for item in items:
+        n = item.classified
+        if (
+            n is not None
+            and n.kind == "paragraph"
+            and n.text[:1].islower()
+            and abs(item.rect.y0 - cap.rect.y0) <= 3
+            and 0 <= item.rect.x0 - cap.rect.x1 <= 40
+        ):
+            c.text = join_lines([c.text, n.text])
+            cap.rect = cap.rect.union(item.rect)
+            items.remove(item)
+            return
+
+
+def _vertical_overlap(a: Rect, b: Rect) -> float:
+    return max(0.0, min(a.y1, b.y1) - max(a.y0, b.y0))
+
+
+def _horizontal_gap(a: Rect, b: Rect) -> float:
+    return max(0.0, max(a.x0, b.x0) - min(a.x1, b.x1))
+
+
 # --- 5. Emit nodes ----------------------------------------------------------------
 
 
@@ -228,6 +283,17 @@ def _emit_page(
 ) -> list[Node]:
     n = page.number
     nodes: list[Node] = [PageMarker(id=ids(), page=n, source=[page.rect.to_source(n)])]
+
+    if page.cover_sheet:
+        nodes.append(
+            Notice(
+                id=ids(),
+                severity="info",
+                text=f"Page {n} is the publisher's download page (links, copyright and terms "
+                "of use), so it is not repeated here. Use “View original” to see it.",
+                source=[page.rect.to_source(n)],
+            )
+        )
 
     if page.ocr_unavailable:
         nodes.append(
@@ -286,7 +352,12 @@ def _node_for(
     match c.kind:
         case "heading":
             node_id = ids()
-            meta[node_id] = _Meta(size=c.block.size, depth=c.heading_depth, page=n)
+            meta[node_id] = _Meta(
+                size=c.block.size,
+                depth=c.heading_depth,
+                page=n,
+                italic=all(line.italic for line in c.block.lines),
+            )
             return Heading(id=node_id, level=2, text=c.text, number=c.number, **common)
         case "caption" if c.caption_kind == "figure":
             # A figure caption with no detectable figure region (e.g. a figure we
@@ -320,7 +391,7 @@ def _node_for(
             return None
         case _:
             meta_id = ids()
-            meta[meta_id] = _Meta(size=c.block.size, page=n)
+            meta[meta_id] = _Meta(size=c.block.size, page=n, distinct=c.distinct)
             return Paragraph(id=meta_id, text=c.text, **common)
 
 
@@ -345,7 +416,7 @@ def _merge_continuations(nodes: list[Node]) -> list[Node]:
                     prev.text = join_lines([prev.text, node.text])
                     prev.source.extend(node.source)
                     prev.confidence = min(prev.confidence, node.confidence)
-                    # Page markers that sat between the halves now follow the paragraph.
+                    # Page markers and footnotes between the halves now follow it.
                     _move_after(out, prev_index, len(out) - prev_index - 1)
                     continue
         out.append(node)
@@ -353,9 +424,13 @@ def _merge_continuations(nodes: list[Node]) -> list[Node]:
 
 
 def _previous_paragraph_index(nodes: list[Node]) -> int | None:
-    """Index of the last paragraph, if only page markers follow it."""
+    """Index of the last paragraph, if only page markers and footnotes follow it.
+
+    Footnotes sit at the bottom of a column, so they often fall between the
+    two halves of a paragraph that continues in the next column.
+    """
     for i in range(len(nodes) - 1, -1, -1):
-        if isinstance(nodes[i], PageMarker):
+        if isinstance(nodes[i], PageMarker | Footnote):
             continue
         return i if isinstance(nodes[i], Paragraph) else None
     return None
@@ -396,7 +471,10 @@ def _merge_lists(nodes: list[Node]) -> list[Node]:
 
 
 def _build_references(nodes: list[Node], ids: _Ids) -> list[Node]:
-    """Turn everything under a "References" heading into one list of references."""
+    """Turn everything under a "References" heading into one list of references.
+
+    Both "[12] Author..." and "12. Author..." styles are split into entries.
+    """
     out: list[Node] = []
     collecting: ListBlock | None = None
     for node in nodes:
@@ -408,25 +486,70 @@ def _build_references(nodes: list[Node], ids: _Ids) -> list[Node]:
                 out.append(collecting)
             continue
         if collecting is not None and isinstance(node, Paragraph | ListBlock):
-            texts = [node.text] if isinstance(node, Paragraph) else node.items
-            for text in texts:
-                entries = [e.strip() for e in _REFERENCE_START.split(text) if e.strip()]
-                if collecting.items and entries and not entries[0].startswith("["):
-                    # A reference that continued into a new block or column.
-                    collecting.items[-1] = join_lines([collecting.items[-1], entries.pop(0)])
-                collecting.items.extend(entries)
+            # A line that happens to start with "4." may have been read as a list
+            # item; rejoin and split once, using the numbering-aware splitter.
+            text = node.text if isinstance(node, Paragraph) else join_lines(node.items)
+            entries = _split_references(text, expected=len(collecting.items) + 1)
+            if collecting.items and entries and not _REFERENCE_LABEL.match(entries[0]):
+                # A reference that continued into a new block or column.
+                collecting.items[-1] = join_lines([collecting.items[-1], entries.pop(0)])
+            collecting.items.extend(entries)
             collecting.source.extend(node.source)
             continue
         out.append(node)
     return [n for n in out if not (isinstance(n, ListBlock) and not n.items)]
 
 
+_REFERENCE_LABEL = re.compile(r"^(\[\d{1,3}\]|\d{1,3}\.)\s")
+
+
+def _split_references(text: str, expected: int) -> list[str]:
+    """Split running text into references.
+
+    "[n]" labels are unambiguous. "n." labels are only trusted when they count
+    up in order (1., 2., 3. ...), so a number inside a reference ("Vol. 3.")
+    does not start a new one.
+    """
+    if re.search(r"\[\d{1,3}\]\s", text):
+        return [e.strip() for e in _REFERENCE_START.split(text) if e.strip()]
+    labels = [
+        (m.start(), int(m[1])) for m in re.finditer(r"(?:^|(?<=\s))(\d{1,3})\.\s+(?=\S)", text)
+    ]
+    cuts: list[int] = []
+    number, after = expected, -1
+    while True:
+        here = [pos for pos, n in labels if n == number and pos > after]
+        if not here:
+            break
+        following = [pos for pos, n in labels if n == number + 1 and pos > here[0]]
+        # "3. C. Person, Vol. 4. Big Book. 4. D. Last": of two "4."s, the real
+        # label is the one closest before "5." (or the last one).
+        before_next = [pos for pos in here if not following or pos < following[0]]
+        after = before_next[-1] if before_next else here[0]
+        cuts.append(after)
+        number += 1
+    if not cuts:
+        return [text.strip()] if text.strip() else []
+    bounds = [*cuts, len(text)]
+    head = text[: cuts[0]].strip()
+    entries = [text[a:b].strip() for a, b in zip(bounds, bounds[1:], strict=False)]
+    return ([head] if head else []) + [e for e in entries if e]
+
+
 def _mark_abstract_and_authors(
     nodes: list[Node], ids: _Ids, meta: dict[str, _Meta], *, title_from_page: bool
 ) -> list[Node]:
+    """Give the abstract and the author line their roles.
+
+    The abstract is the text under an "Abstract" heading, or after "Abstract."
+    at the start of a paragraph. Many journals print it without a label; then
+    it is the first substantial paragraph on page 1, set apart from the body
+    typeface (usually bold), before any section heading.
+    """
     out: list[Node] = []
-    seen_heading = False
+    seen_heading = seen_body = False
     expect_abstract = False
+    has_abstract = any(isinstance(n, Heading) and n.text.lower() == "abstract" for n in nodes)
     for node in nodes:
         if isinstance(node, Heading):
             seen_heading = True
@@ -435,30 +558,52 @@ def _mark_abstract_and_authors(
             continue
 
         if isinstance(node, Paragraph):
+            m = meta.get(node.id, _Meta())
             match = re.match(r"^abstract\s*[.:—–-]?\s*", node.text, re.I)
+            words = len(node.text.split())
             if match and len(node.text) > match.end() + 20:
                 # "Abstract. We study..." -> a real heading plus the abstract text.
                 heading_id = ids()
-                meta[heading_id] = _Meta(page=meta.get(node.id, _Meta()).page)
+                meta[heading_id] = _Meta(page=m.page)
                 out.append(
                     Heading(id=heading_id, level=2, text="Abstract", source=list(node.source))
                 )
                 node.text = node.text[match.end() :]
                 node.role = "abstract"
-                seen_heading = True
+                seen_heading = has_abstract = True
             elif expect_abstract:
                 node.role = "abstract"
             elif (
+                not has_abstract
+                and not seen_heading
+                and not seen_body
+                and m.page == 1
+                and m.distinct
+                and words >= 40
+            ):
+                node.role = "abstract"
+                has_abstract = True
+            elif (
                 title_from_page
                 and not seen_heading
-                and meta.get(node.id, _Meta()).page == 1
-                and len(node.text.split()) <= 40
+                and not seen_body
+                and m.page == 1
+                and words <= 40
+                and _looks_like_names(node.text)
             ):
                 node.role = "authors"
+            if node.role == "body" and words > 40:
+                seen_body = True
         if not isinstance(node, PageMarker):
             expect_abstract = expect_abstract and isinstance(node, Paragraph)
         out.append(node)
     return out
+
+
+def _looks_like_names(text: str) -> bool:
+    """ "Ada Lovelace, Alan Turing and Grace Hopper" rather than a label or a sentence."""
+    capitalized = re.findall(r"\b[A-Z][a-z]+", text)
+    return len(capitalized) >= 2 and ("," in text or " and " in text) and not text.isupper()
 
 
 def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
@@ -479,9 +624,15 @@ def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
         if m.depth is not None:
             size_levels.setdefault(m.size, Counter())[min(6, m.depth + 1)] += 1
 
-    other_sizes = sorted(
-        {meta.get(h.id, _Meta()).size for h in headings if meta.get(h.id, _Meta()).depth is None}
-        - set(size_levels),
+    # Unnumbered headings rank by style: larger first, and at the same size an
+    # upright heading outranks an italic one ("Results" > "Prevalence and ...").
+    other_styles = sorted(
+        {
+            _style(meta.get(h.id, _Meta()))
+            for h in headings
+            if meta.get(h.id, _Meta()).depth is None
+            and meta.get(h.id, _Meta()).size not in size_levels
+        },
         reverse=True,
     )
 
@@ -494,7 +645,8 @@ def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
         elif m.size in size_levels:
             h.level = size_levels[m.size].most_common(1)[0][0]
         else:
-            h.level = min(6, 2 + other_sizes.index(m.size)) if m.size in other_sizes else 2
+            style = _style(m)
+            h.level = min(6, 2 + other_styles.index(style)) if style in other_styles else 2
 
     fixes = 0
     previous = 1
@@ -504,3 +656,7 @@ def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
             fixes += 1
         previous = h.level
     return fixes
+
+
+def _style(m: _Meta) -> tuple[float, bool]:
+    return (m.size, not m.italic)
