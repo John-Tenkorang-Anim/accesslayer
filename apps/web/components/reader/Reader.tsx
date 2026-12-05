@@ -34,7 +34,6 @@ export function Reader({
   config: ServerConfig | null;
   annotations: Annotation[];
 }) {
-  const warnings = ir.issues.filter((i) => i.severity !== "info");
   const words = ir.nodes.reduce(
     (n, node) => n + ("text" in node && node.type !== "equation" ? node.text.split(/\s+/).length : 0),
     0,
@@ -66,31 +65,6 @@ export function Reader({
                 </a>
               </div>
 
-              <details className="about">
-                <summary>
-                  How this was made
-                  {warnings.length > 0 &&
-                    ` · ${warnings.length} ${warnings.length === 1 ? "thing" : "things"} to check`}
-                </summary>
-                <p>
-                  AccessLayer rebuilt this from the layout of “{detail.filename}”. Headings, reading
-                  order, figures and tables are recovered automatically and can contain mistakes;
-                  each one links to its page in the original.
-                </p>
-                {ir.issues.length > 0 && (
-                  <ul>
-                    {ir.issues.map((issue, i) => (
-                      <li key={i}>
-                        {issue.message}{" "}
-                        {issue.node_id && <a href={`#${issue.node_id}`}>Go there</a>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="hint">
-                  Pipeline {ir.pipeline_version}, format {ir.schema_version}.
-                </p>
-              </details>
             </header>
 
             {ir.nodes.map((node) => (

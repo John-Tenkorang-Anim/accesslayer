@@ -14,18 +14,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { Annotation } from "@/lib/api";
+import type { Mark } from "@/lib/ir";
 
 import { useStudy } from "./StudyContext";
 
-type Segment = { text: string; annotation: Annotation | null };
+type Segment = { text: string; annotation: Annotation | null; style: Mark["style"] | null };
 
-/** Split text at highlight boundaries; later highlights win where they overlap. */
-export function segment(text: string, annotations: Annotation[]): Segment[] {
-  if (annotations.length === 0) return [{ text, annotation: null }];
+/**
+ * Split text where highlights or typesetting change; later highlights win
+ * where they overlap. Marks only change how text looks (subscripts, italic
+ * variables), never the text itself, so selection offsets stay exact.
+ */
+export function segment(text: string, annotations: Annotation[], marks: Mark[] = []): Segment[] {
+  if (annotations.length === 0 && marks.length === 0) {
+    return [{ text, annotation: null, style: null }];
+  }
+  const clamp = (n: number) => Math.max(0, Math.min(text.length, n));
   const cuts = new Set([0, text.length]);
-  for (const a of annotations) {
-    cuts.add(Math.max(0, Math.min(text.length, a.start)));
-    cuts.add(Math.max(0, Math.min(text.length, a.end)));
+  for (const r of [...annotations, ...marks]) {
+    cuts.add(clamp(r.start));
+    cuts.add(clamp(r.end));
   }
   const points = [...cuts].sort((x, y) => x - y);
   const out: Segment[] = [];
@@ -33,37 +41,51 @@ export function segment(text: string, annotations: Annotation[]): Segment[] {
     const [from, to] = [points[i], points[i + 1]];
     if (from === to) continue;
     const covering = annotations.filter((a) => a.start <= from && a.end >= to);
-    out.push({ text: text.slice(from, to), annotation: covering.at(-1) ?? null });
+    const mark = marks.find((m) => m.start <= from && m.end >= to);
+    out.push({
+      text: text.slice(from, to),
+      annotation: covering.at(-1) ?? null,
+      style: mark?.style ?? null,
+    });
   }
   return out;
+}
+
+function Styled({ seg }: { seg: Segment }) {
+  if (seg.style === "sub") return <sub>{seg.text}</sub>;
+  if (seg.style === "sup") return <sup>{seg.text}</sup>;
+  if (seg.style === "var") return <i className="math-var">{seg.text}</i>;
+  return <>{seg.text}</>;
 }
 
 export function Passage({
   nodeId,
   text,
+  marks,
   as: Tag = "p",
   className,
 }: {
   nodeId: string;
   text: string;
+  marks?: Mark[];
   as?: "p" | "div";
   className?: string;
 }) {
   const { annotations, openPanel, setEditingId } = useStudy();
   const mine = annotations.filter((a) => a.node_id === nodeId);
-  const segments = segment(text, mine);
+  const segments = segment(text, mine, marks);
 
   return (
     <div className={`passage ${className ?? ""}`}>
       <Tag id={nodeId} data-passage={nodeId} className="passage-text">
         {segments.map((seg, i) => {
-          if (!seg.annotation) return <span key={i}>{seg.text}</span>;
+          if (!seg.annotation) return <Styled key={i} seg={seg} />;
           const a = seg.annotation;
           const isLast = !segments.slice(i + 1).some((s) => s.annotation?.id === a.id);
           return (
             <span key={i}>
               <mark className={`hl hl-${a.color}`} data-annotation={a.id}>
-                {seg.text}
+                <Styled seg={seg} />
               </mark>
               {isLast && a.note && (
                 <button

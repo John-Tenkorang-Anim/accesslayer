@@ -27,10 +27,12 @@ from accesslayer.ir.validate import validate
 from accesslayer.pipeline.artifacts import (
     merge_drop_caps,
     remove_cover_sheets,
+    remove_line_numbers,
     remove_page_furniture,
 )
 from accesslayer.pipeline.build import PageLayout, build_document
-from accesslayer.pipeline.classify import body_font_size
+from accesslayer.pipeline.classify import body_font_name, body_font_size
+from accesslayer.pipeline.display_math import FontNames, find_display_math
 from accesslayer.pipeline.extract import extract_page, open_pdf, page_needs_ocr, try_ocr_textpage
 from accesslayer.pipeline.figures import detect_figures
 from accesslayer.pipeline.primitives import PageContent
@@ -38,7 +40,7 @@ from accesslayer.pipeline.tables import detect_tables
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "0.2.0"
+PIPELINE_VERSION = "0.3.0"
 
 
 class Progress(Protocol):
@@ -104,6 +106,15 @@ def run_pipeline(
                     "so they do not interrupt reading.",
                 )
             )
+        numbered = remove_line_numbers(pages)
+        if numbered:
+            issues.append(
+                Issue(
+                    code="line_numbers_removed",
+                    severity="info",
+                    message=f"Removed {numbered} manuscript line numbers from the margins.",
+                )
+            )
         covers = remove_cover_sheets(pages)
         if covers:
             issues.append(
@@ -115,12 +126,29 @@ def run_pipeline(
                 )
             )
         body_size = body_font_size(pages)
+        body_font = body_font_name(pages)
         merge_drop_caps(pages, body_size)
         layouts = []
+        font_names = FontNames()
         for page, content in zip(pdf, pages, strict=True):
             tables = detect_tables(page) if not content.ocr_unavailable else []
-            figures = detect_figures(content, exclude=[t.rect for t in tables], body_size=body_size)
-            layouts.append(PageLayout(content=content, tables=tables, figures=figures))
+            claimed = [t.rect for t in tables]
+            equations = []
+            if not content.needs_ocr:
+                equations = find_display_math(
+                    page,
+                    content,
+                    body_font=body_font,
+                    body_size=body_size,
+                    exclude=claimed + content.image_rects + _chart_areas(content),
+                    names=font_names,
+                )
+            figures = detect_figures(
+                content, exclude=claimed + [e.rect for e in equations], body_size=body_size
+            )
+            layouts.append(
+                PageLayout(content=content, tables=tables, figures=figures, equations=equations)
+            )
 
         # --- SEMANTIC_PROCESSING ------------------------------------------------------
         progress.enter(JobState.SEMANTIC_PROCESSING)
@@ -167,6 +195,11 @@ def _ocr_pages(
                 "(OCR) and may contain recognition errors.",
             )
         )
+
+
+def _chart_areas(content: PageContent) -> list:
+    """Large drawing clusters (charts): their labels are not display math."""
+    return [r for r in content.drawing_rects if r.width > 60 and r.height > 40]
 
 
 def _source_kind(needs_ocr: list[bool]) -> str:

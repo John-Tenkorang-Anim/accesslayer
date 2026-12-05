@@ -30,6 +30,7 @@ from accesslayer.ir.schema import (
     Heading,
     Issue,
     ListBlock,
+    Mark,
     Node,
     Notice,
     PageMarker,
@@ -45,9 +46,10 @@ from accesslayer.pipeline.classify import (
     body_font_size,
     classify,
 )
+from accesslayer.pipeline.display_math import DisplayMath
 from accesslayer.pipeline.figures import FigureRegion
 from accesslayer.pipeline.math_speech import speak
-from accesslayer.pipeline.primitives import PageContent, Rect, join_lines
+from accesslayer.pipeline.primitives import PageContent, Rect, join_lines, join_marked
 from accesslayer.pipeline.reading_order import reading_order
 from accesslayer.pipeline.tables import DetectedTable
 
@@ -59,6 +61,7 @@ _REFERENCES = re.compile(
     re.I,
 )
 _REFERENCE_START = re.compile(r"(?=\[\d{1,3}\]\s)")
+_CAPTION_LABEL_ONLY = re.compile(r"^\s*(fig(ure)?|table|tab)\.?\s*(\d+[a-z]?|[IVX]+)\.?\s*$", re.I)
 _TERMINAL = re.compile(r"[.!?:\"”’)\]]$")
 
 
@@ -67,8 +70,9 @@ class FlowItem:
     """Something with a position on the page that takes part in reading order."""
 
     rect: Rect
-    kind: Literal["text", "table", "figure"]
+    kind: Literal["text", "table", "figure", "math"]
     classified: Classified | None = None
+    math: DisplayMath | None = None
     table: DetectedTable | None = None
     figure: FigureRegion | None = None
     caption: Classified | None = None
@@ -79,6 +83,7 @@ class PageLayout:
     content: PageContent
     tables: list[DetectedTable] = field(default_factory=list)
     figures: list[FigureRegion] = field(default_factory=list)
+    equations: list[DisplayMath] = field(default_factory=list)
 
 
 @dataclass
@@ -125,6 +130,7 @@ def build_document(
         nodes.extend(_emit_page(page_items, layout.content, ids, meta))
 
     nodes = _merge_continuations(nodes)
+    nodes = _merge_split_headings(nodes)
     nodes = _merge_lists(nodes)
     nodes = _build_references(nodes, ids)
     nodes = _mark_abstract_and_authors(nodes, ids, meta, title_from_page=title != fallback_title)
@@ -173,6 +179,7 @@ def _order_page(layout: PageLayout, stats: DocStats) -> list[FlowItem]:
 
     items += [FlowItem(rect=t.rect, kind="table", table=t) for t in layout.tables]
     items += [FlowItem(rect=f.rect, kind="figure", figure=f) for f in layout.figures]
+    items += [FlowItem(rect=e.rect, kind="math", math=e) for e in layout.equations]
     return reading_order(items)
 
 
@@ -247,9 +254,30 @@ def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
 
 
 def _join_caption_continuation(cap: FlowItem, items: list[FlowItem]) -> None:
-    """A long caption under a wide figure often continues at the top of the next column."""
+    """A long caption under a wide figure often continues at the top of the next column.
+
+    IEEE puts only the label on the first line ("TABLE I") and the title on
+    the next ("MAIN NOTATION"); the title is joined to the label.
+    """
     c = cap.classified
     assert c is not None
+    if _CAPTION_LABEL_ONLY.match(c.text):
+        below = [
+            it
+            for it in items
+            if it is not cap
+            and it.classified is not None
+            and it.classified.kind in ("heading", "paragraph")
+            and 0 <= cap.rect.vertical_gap(it.rect) <= 6
+            and it.rect.y0 >= cap.rect.y0
+            and cap.rect.horizontal_overlap(it.rect) > 0
+        ]
+        if below:
+            title = min(below, key=lambda it: it.rect.y0)
+            c.text = f"{c.text.strip()}. {title.classified.text}"
+            cap.rect = cap.rect.union(title.rect)
+            items.remove(title)
+        return
     if _TERMINAL.search(c.text):
         return
     for item in items:
@@ -330,6 +358,20 @@ def _node_for(
             labels=item.figure.labels,
         )
 
+    if item.kind == "math":
+        assert item.math is not None
+        m = item.math
+        return Equation(
+            id=ids(),
+            source=source,
+            confidence=0.85,
+            number=m.number,
+            text=m.text,
+            spoken=m.spoken,
+            mathml=m.mathml,
+            tex=m.latex,
+        )
+
     if item.kind == "table":
         assert item.table is not None
         return Table(
@@ -392,7 +434,7 @@ def _node_for(
         case _:
             meta_id = ids()
             meta[meta_id] = _Meta(size=c.block.size, page=n, distinct=c.distinct)
-            return Paragraph(id=meta_id, text=c.text, **common)
+            return Paragraph(id=meta_id, text=c.text, marks=_marks_for(c), **common)
 
 
 # --- 6. Structural repairs ---------------------------------------------------------
@@ -413,7 +455,15 @@ def _merge_continuations(nodes: list[Node]) -> list[Node]:
                 prev = out[prev_index]
                 assert isinstance(prev, Paragraph)
                 if _continues(prev.text, node.text):
-                    prev.text = join_lines([prev.text, node.text])
+                    joined = join_lines([prev.text, node.text])
+                    offset = _offset_of_second(prev.text, node.text, joined)
+                    prev.marks = prev.marks if offset is not None else []
+                    if offset is not None:
+                        prev.marks += [
+                            m.model_copy(update={"start": m.start + offset, "end": m.end + offset})
+                            for m in node.marks
+                        ]
+                    prev.text = joined
                     prev.source.extend(node.source)
                     prev.confidence = min(prev.confidence, node.confidence)
                     # Page markers and footnotes between the halves now follow it.
@@ -421,6 +471,58 @@ def _merge_continuations(nodes: list[Node]) -> list[Node]:
                     continue
         out.append(node)
     return out
+
+
+_HEADING_TAIL = re.compile(
+    r"\b(to|of|the|and|for|in|on|with|a|an|from|by|via|under|over|between)$", re.I
+)
+
+
+def _merge_split_headings(nodes: list[Node]) -> list[Node]:
+    """Join a long heading that wrapped onto a second line.
+
+    "SOLUTION TO THE RELIABILITY-ORIENTED AGENTIC" + "WORKFLOW ORCHESTRATION
+    PROBLEM" is one heading. Joined only when the second part has no number,
+    both are in capitals (or the first ends with a word like "to" or "of"),
+    and the two came from the same page.
+    """
+    out: list[Node] = []
+    for node in nodes:
+        prev = out[-1] if out else None
+        if (
+            isinstance(node, Heading)
+            and isinstance(prev, Heading)
+            and node.number is None
+            and node.level == prev.level
+            and prev.source
+            and node.source
+            and prev.source[-1].page == node.source[0].page
+            and (
+                (prev.text.isupper() and node.text.isupper() and len(prev.text) >= 25)
+                or _HEADING_TAIL.search(prev.text.strip())
+            )
+        ):
+            prev.text = f"{prev.text.rstrip()} {node.text.lstrip()}"
+            prev.source.extend(node.source)
+            continue
+        out.append(node)
+    return out
+
+
+def _marks_for(c: Classified) -> list[Mark]:
+    """Styled ranges for a paragraph, if its text is exactly its lines joined."""
+    text, marks = join_marked(c.block.lines)
+    if text != c.text:
+        return []
+    return [Mark(start=a, end=b, style=style) for a, b, style in marks]
+
+
+def _offset_of_second(first: str, second: str, joined: str) -> int | None:
+    """Where ``second`` starts inside ``joined`` (None if it was changed)."""
+    for offset in (len(first) + 1, len(first), len(first) - 1):
+        if offset >= 0 and joined[offset:] == second:
+            return offset
+    return None
 
 
 def _previous_paragraph_index(nodes: list[Node]) -> int | None:
@@ -448,7 +550,12 @@ def _continues(previous: str, current: str) -> bool:
         bool(previous)
         and bool(current)
         and not _TERMINAL.search(previous)
-        and (current[0].islower() or previous.endswith("-"))
+        and (
+            current[0].islower()
+            or previous.endswith("-")
+            # A sentence broken right after math: "for each edge (i, j) ∈" + "E, each ..."
+            or previous.rstrip()[-1] in "∈=≤≥<>+−×·,∀∃⊆⊂→≜"
+        )
     )
 
 
@@ -568,7 +675,13 @@ def _mark_abstract_and_authors(
                 out.append(
                     Heading(id=heading_id, level=2, text="Abstract", source=list(node.source))
                 )
-                node.text = node.text[match.end() :]
+                cut = match.end()
+                node.text = node.text[cut:]
+                node.marks = [
+                    m.model_copy(update={"start": m.start - cut, "end": m.end - cut})
+                    for m in node.marks
+                    if m.start >= cut
+                ]
                 node.role = "abstract"
                 seen_heading = has_abstract = True
             elif expect_abstract:

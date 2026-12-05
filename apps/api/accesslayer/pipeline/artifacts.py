@@ -129,3 +129,50 @@ def _text_right_of(cap: TextBlock, blocks: list[TextBlock]) -> TextBlock | None:
         ):
             return block
     return None
+
+
+_LINE_NUMBER = re.compile(r"^\d{1,4}$")
+LINE_NUMBER_MIN = 8
+"""How many bare numbers stacked in one column make a column of line numbers."""
+
+
+def remove_line_numbers(pages: list[PageContent]) -> int:
+    """Remove manuscript line numbers ("001", "002", ...) printed down the margin.
+
+    Review copies and preprints number every line. Read aloud, they interrupt
+    every sentence. They are bare numbers stacked at the same horizontal
+    position, many per page, almost always counting upwards.
+    """
+    removed = 0
+    for page in pages:
+        candidates = [
+            (block, line)
+            for block in page.blocks
+            for line in block.lines
+            if _LINE_NUMBER.match(line.text.strip())
+            and (line.rect.x1 < 0.15 * page.width or line.rect.x0 > 0.85 * page.width)
+        ]
+        columns: dict[int, list] = {}
+        for block, line in candidates:
+            key = round(line.rect.x1 / 4)
+            columns.setdefault(key, []).append((block, line))
+        drop: set[int] = set()
+        for key in list(columns):
+            # Neighbouring keys are the same column (right-aligned numbers jitter a little).
+            members = columns[key] + columns.get(key + 1, [])
+            if len(members) < LINE_NUMBER_MIN:
+                continue
+            values = [int(line.text) for _, line in sorted(members, key=lambda bl: bl[1].rect.y0)]
+            rising = sum(1 for a, b in zip(values, values[1:], strict=False) if b > a)
+            if rising >= 0.7 * (len(values) - 1):
+                drop.update(id(line) for _, line in members)
+        if not drop:
+            continue
+        blocks = []
+        for block in page.blocks:
+            block.lines = [line for line in block.lines if id(line) not in drop]
+            if block.lines:
+                blocks.append(block)
+        removed += len(drop)
+        page.blocks = blocks
+    return removed

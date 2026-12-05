@@ -94,10 +94,20 @@ class Heading(_Node):
     """Section number as printed, e.g. "2.1"."""
 
 
+class Mark(_Model):
+    """A styled range of a paragraph's text (offsets into ``text``)."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    style: Literal["sub", "sup", "var"]
+
+
 class Paragraph(_Node):
     type: Literal["paragraph"] = "paragraph"
     text: str
     role: Literal["body", "abstract", "authors"] = "body"
+    marks: list[Mark] = Field(default_factory=list)
+    """Subscripts, superscripts and math variables inside the sentence."""
 
 
 class ListBlock(_Node):
@@ -137,6 +147,10 @@ class Equation(_Node):
     """The expression exactly as it appears in the PDF's text layer."""
     spoken: str
     """A deterministic spoken rendering of ``text`` (no AI involved)."""
+    mathml: str | None = None
+    """The equation rebuilt from the page's glyph layout, as MathML (no AI involved)."""
+    tex: str | None = None
+    """The same rebuilt equation as LaTeX, for copying."""
     latex: GeneratedText | None = None
     """AI reconstruction of the notation from the image (``text`` is LaTeX)."""
     explanation: GeneratedText | None = None

@@ -100,7 +100,10 @@ class Line:
     rotated: bool = False
     font: str = ""
     """Name of the font covering most characters (used to tell typefaces apart)."""
-    """Text that does not run left to right: margin watermarks, rotated axis labels."""
+    font_chars: dict[str, int] = field(default_factory=dict)
+    """Characters per font, to tell display math from text."""
+    runs: list[tuple[str, str | None]] = field(default_factory=list)
+    """The text split into runs styled "sub", "sup", "var" or None (empty: all plain)."""
 
 
 TextOrigin = Literal["text_layer", "ocr"]
@@ -191,6 +194,53 @@ _HYPHEN_END = re.compile(r"[A-Za-z]-$")
 
 def normalize_space(text: str) -> str:
     return _WS.sub(" ", text).strip()
+
+
+def join_marked(lines: list[Line]) -> tuple[str, list[tuple[int, int, str]]]:
+    """Like ``join_lines`` on the lines' text, also returning styled character ranges.
+
+    Ranges are (start, end, style) offsets into the joined text: subscripts,
+    superscripts and math variables, so the reader can typeset "x_i^2" in a
+    sentence instead of "xi2".
+    """
+    chars: list[tuple[str, str | None]] = []
+    for line in lines:
+        runs = line.runs or [(line.text, None)]
+        flat = [(ch, style) for text, style in runs for ch in text]
+        # normalize_space, keeping styles: collapse whitespace, trim the ends.
+        squeezed: list[tuple[str, str | None]] = []
+        for ch, style in flat:
+            if ch.isspace():
+                if squeezed and squeezed[-1][0] != " ":
+                    squeezed.append((" ", None))
+            else:
+                squeezed.append((ch, style))
+        while squeezed and squeezed[-1][0] == " ":
+            squeezed.pop()
+        if not squeezed:
+            continue
+        if not chars:
+            chars = squeezed
+            continue
+        current = "".join(ch for ch, _ in chars)
+        if _HYPHEN_END.search(current):
+            if squeezed[0][0].islower():
+                chars.pop()
+            chars.extend(squeezed)
+        else:
+            chars.append((" ", None))
+            chars.extend(squeezed)
+
+    text = "".join(ch for ch, _ in chars)
+    marks: list[tuple[int, int, str]] = []
+    start = 0
+    for i in range(1, len(chars) + 1):
+        if i == len(chars) or chars[i][1] != chars[start][1]:
+            style = chars[start][1]
+            if style:
+                marks.append((start, i, style))
+            start = i
+    return text, marks
 
 
 def join_lines(lines: list[str]) -> str:

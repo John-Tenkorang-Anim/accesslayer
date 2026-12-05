@@ -57,12 +57,25 @@ is real.
 
 | Job state | What happens | Files |
 |---|---|---|
-| `PARSING` | Open and validate the PDF (not a PDF? encrypted? too long?). Extract text with font, size, weight and position. Split blocks where size or weight changes, so a heading glued to its paragraph becomes two blocks. | `extract.py` |
+| `PARSING` | Open and validate the PDF (not a PDF? encrypted? too long?). Extract text with font, size, weight and position. Split blocks where size or weight changes, so a heading glued to its paragraph becomes two blocks. Merge pieces of one printed line that the PDF stored separately, and keep subscripts, superscripts and italic math variables as `marks` on the paragraph. | `extract.py` |
 | `OCR` | Only for pages with no text layer. Uses Tesseract through PyMuPDF if installed; otherwise the reader is told plainly that the page could not be read. Skipped when not needed. | `extract.py` |
-| `LAYOUT` | Remove running headers, footers and page numbers. Find tables (`tables.py`) and figures (`figures.py`). Text inside a figure becomes its `labels`, not body text. | `artifacts.py`, `tables.py`, `figures.py` |
+| `LAYOUT` | Remove running headers, footers, page numbers and manuscript line numbers. Find tables (`tables.py`), then display equations (`display_math.py`), then figures (`figures.py`). Text inside a figure becomes its `labels`, not body text. | `artifacts.py`, `tables.py`, `display_math.py`, `figures.py` |
 | `SEMANTIC_PROCESSING` | Order each page with recursive XY-cut (`reading_order.py`). Classify blocks (`classify.py`). Assemble nodes and repair what layout broke: join paragraphs split across columns and pages, merge list fragments, build the reference list, assign heading levels (`build.py`). Then optional AI enrichment. | `reading_order.py`, `classify.py`, `build.py`, `ai/enrich.py` |
 | `VALIDATING` | Integrity checks (fail the job if broken) and accessibility findings (shown to the user). | `ir/validate.py` |
 | `READY` / `FAILED` | IR written to storage, or a plain-language error is recorded. | `jobs/worker.py` |
+
+### Equations are rebuilt, not photographed
+
+`display_math.py` reads each glyph of a display equation with its font, size
+and position, and rebuilds the two-dimensional structure: a smaller glyph above
+or below the baseline is a superscript or subscript, a short rule with rows
+above and below is a fraction, rows above and below a big operator (∑, ∏, max)
+are its limits, and the number at the right margin, such as "(3)", is the
+equation number. Glyphs in TeX's extension font (big brackets, sums) have no
+Unicode in the PDF, so they are named from the font file itself. The result is
+written as MathML (which browsers typeset natively and screen readers read),
+LaTeX (for copying), plain text and a spoken form. No equation is shown as an
+image.
 
 ### Why rules and not a model for layout?
 

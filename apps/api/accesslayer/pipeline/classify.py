@@ -33,7 +33,7 @@ KNOWN_SECTIONS = re.compile(
 )
 _NUMBERED_HEADING = re.compile(r"^(?P<num>(\d+(\.\d+)*|[IVX]+|[A-Z])\.?)\s+(?P<title>[A-Z].*)$")
 _CAPTION = re.compile(
-    r"^(?P<kind>fig(?:ure)?|table|tab)\.?\s*(?P<num>\d+[a-z]?|[IVX]+)\s*[:.|—–-]\s*", re.I
+    r"^(?P<kind>fig(?:ure)?|table|tab)\.?\s*(?P<num>\d+[a-z]?|[IVX]+)(\s*[:.|—–-]\s*|\s*$)", re.I
 )
 _BULLET = re.compile(r"^\s*(?P<marker>[•◦▪‣∙·●○■□➢►–—*-])\s+")
 _ENUM = re.compile(r"^\s*(?P<marker>\(?(\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s+")
@@ -131,6 +131,10 @@ def _heading(block: TextBlock, text: str, page, stats: DocStats) -> Classified |
         return None
     if text.count(",") >= 2:
         return None  # a list of names or places (an author line), not a heading
+    if re.match(r"^\d{1,3}:\s", text) or re.match(r"^\d{1,2}\)\s", text):
+        return None  # a numbered algorithm step ("6: Step 1") or list item ("3) HEFT.")
+    if re.search(r"\[\d{1,3}\]", text):
+        return None  # cites a reference: a run-in label in a sentence, not a heading
 
     numbered = _NUMBERED_HEADING.match(text)
     title_part = numbered["title"] if numbered else text

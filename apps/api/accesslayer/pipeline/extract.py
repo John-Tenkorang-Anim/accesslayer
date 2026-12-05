@@ -90,10 +90,11 @@ def extract_page(
     content = PageContent(number=number, width=page.rect.width, height=page.rect.height)
 
     data = page.get_text("dict", flags=_TEXT_FLAGS, textpage=textpage, sort=False)
-    for block in data.get("blocks", []):
-        if block.get("type") != 0:
-            continue
-        content.blocks.extend(_split_block(_lines_of(block), number, origin))
+    text_blocks = [b for b in data.get("blocks", []) if b.get("type") == 0]
+    _join_split_rows(text_blocks)
+    for block in text_blocks:
+        if block.get("lines"):
+            content.blocks.extend(_split_block(_lines_of(block), number, origin))
 
     content.image_rects = [
         Rect.from_any(info["bbox"])
@@ -155,8 +156,8 @@ _CAPTION_START = re.compile(r"^\s*(fig(ure)?|table|tab)\.?\s*\d", re.I)
 
 def _lines_of(block: dict) -> list[Line]:
     lines: list[Line] = []
-    for raw in block.get("lines", []):
-        spans = raw.get("spans", [])
+    for row in _rows(block.get("lines", [])):
+        spans = row["spans"]
         visible = [s for s in spans if s.get("text", "").strip()]
         if not visible:
             continue
@@ -177,43 +178,181 @@ def _lines_of(block: dict) -> list[Line]:
                 italic_chars += n
             if _MATH_FONT.search(font):
                 math_chars += n
-        dx, dy = raw.get("dir", (1.0, 0.0))
+        main_size = max(size_weights, key=lambda k: size_weights[k])
+        # The row's own size is that of its largest common type, not of its scripts.
+        big = max(size_weights)
+        if big - main_size > _SIZE_JUMP and size_weights[big] >= 0.25 * chars:
+            main_size = big
+        runs = _span_runs(spans, main_size)
+        dx, dy = row["dir"]
         lines.append(
             Line(
-                text=_span_text(spans),
-                rect=Rect.from_any(raw["bbox"]),
-                size=max(size_weights, key=lambda k: size_weights[k]),
+                text="".join(text for text, _ in runs),
+                rect=row["rect"],
+                size=main_size,
                 bold=bold_chars / chars > 0.6,
                 italic=italic_chars / chars > 0.6,
                 chars=chars,
                 math_font_chars=math_chars,
                 rotated=abs(dy) > 0.1 or dx < 0,
                 font=max(font_weights, key=lambda k: font_weights[k]),
+                font_chars=font_weights,
+                runs=runs if any(style for _, style in runs) else [],
             )
         )
     return lines
 
 
-def _span_text(spans: list[dict]) -> str:
-    """Join the spans of a line, restoring word spaces the PDF left implicit.
+def _join_split_rows(blocks: list[dict]) -> None:
+    """Put pieces of one printed line back into one block.
 
-    Many publishers (justified text, InDesign exports) store each space as its
-    own span, or position words without any space character at all. A visible
-    gap of more than about a sixth of the font size is a word break.
+    Around inline math ("where z_hi = x_h,b ... follows (6)") the PDF text
+    often comes out as several blocks, one per baseline change. Pieces that
+    sit level with each other and touch horizontally are moved into the block
+    holding the biggest piece.
     """
-    out = ""
+    entries = []
+    for bi, block in enumerate(blocks):
+        for line in block.get("lines", []):
+            if line.get("spans") and abs(line.get("dir", (1, 0))[1]) < 0.1:
+                size = max(s.get("size", 0) for s in line["spans"])
+                entries.append((bi, line, Rect.from_any(line["bbox"]), size))
+    parent = list(range(len(entries)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    entries_by_y = sorted(range(len(entries)), key=lambda i: entries[i][2].y0)
+    for pos, i in enumerate(entries_by_y):
+        bi, _, a, size_a = entries[i]
+        for j in entries_by_y[pos + 1 :]:
+            bj, _, b, size_b = entries[j]
+            if b.y0 > a.y1:
+                break
+            if bi == bj:
+                continue
+            overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
+            gap = max(b.x0 - a.x1, a.x0 - b.x1)
+            similar = max(size_a, size_b) < 1.8 * min(size_a, size_b)  # not a drop cap
+            if (
+                similar
+                and overlap > 0.5 * min(a.height, b.height)
+                and gap < 0.6 * max(size_a, size_b)
+            ):
+                parent[find(i)] = find(j)
+
+    groups: dict[int, list[int]] = {}
+    for i in range(len(entries)):
+        groups.setdefault(find(i), []).append(i)
+    for members in groups.values():
+        if len({entries[i][0] for i in members}) < 2:
+            continue
+        chars = lambda i: sum(len(s["text"]) for s in entries[i][1]["spans"])  # noqa: E731
+        target = entries[max(members, key=chars)][0]
+        for i in members:
+            bi, line, _, _ = entries[i]
+            if bi != target:
+                blocks[bi]["lines"].remove(line)
+                blocks[target]["lines"].append(line)
+    for block in blocks:
+        block["lines"].sort(key=lambda line: (line["bbox"][1], line["bbox"][0]))
+
+
+def _rows(raw_lines: list[dict]) -> list[dict]:
+    """Join PDF 'lines' that are one printed line.
+
+    A subscript or superscript sits on its own baseline, so the PDF reports it
+    (and the text after it) as separate lines. They overlap the main line
+    vertically; consecutive lines of a paragraph do not.
+    """
+    rows: list[dict] = []
+    for raw in raw_lines:
+        spans = [s for s in raw.get("spans", []) if s.get("text")]
+        if not spans:
+            continue
+        rect = Rect.from_any(raw["bbox"])
+        direction = tuple(round(v, 2) for v in raw.get("dir", (1.0, 0.0)))
+        for row in rows:
+            main = row["main"]
+            overlap = min(main.y1, rect.y1) - max(main.y0, rect.y0)
+            if row["dir"] == direction and overlap > 0.5 * min(main.height, rect.height):
+                row["spans"].extend(spans)
+                row["rect"] = row["rect"].union(rect)
+                if rect.height > main.height:
+                    row["main"] = rect
+                break
+        else:
+            rows.append({"spans": spans, "rect": rect, "main": rect, "dir": direction})
+    for row in rows:
+        if row["dir"][0] > 0 and abs(row["dir"][1]) < 0.1:
+            row["spans"].sort(key=lambda s: s["bbox"][0])
+    return rows
+
+
+def _span_runs(spans: list[dict], main_size: float) -> list[tuple[str, str | None]]:
+    """The row's text as runs: plain, subscript, superscript or math variable.
+
+    Word spaces the PDF left implicit are restored: many publishers store each
+    space as its own span, or position words without any space character. A
+    visible gap of more than about a sixth of the font size is a word break.
+    """
+    on_main = [s for s in spans if abs(s.get("size", 0) - main_size) < 0.6 and s["text"].strip()]
+    weights: dict[float, int] = {}
+    for s in on_main:
+        y = round(s.get("origin", (0, s["bbox"][3]))[1], 1)
+        weights[y] = weights.get(y, 0) + len(s["text"])
+    base = max(weights, key=lambda k: weights[k]) if weights else None
+
+    runs: list[tuple[str, str | None]] = []
     previous: dict | None = None
+    last = ""
     for span in spans:
         text = span.get("text", "")
         if not text:
             continue
-        if previous is not None and out and not out[-1].isspace() and not text[0].isspace():
+        if previous is not None and last and not last[-1].isspace() and not text[0].isspace():
             gap = span["bbox"][0] - previous["bbox"][2]
             if gap > max(span.get("size", 10), 1) * 0.17:
-                out += " "
-        out += text
+                runs.append((" ", None))
+        if "\ufffd" in text and "CMEX" in span.get("font", "").upper():
+            # A big bracket or sum with no Unicode name: leave it out of the words.
+            text = text.replace("\ufffd", "")
+            if not text:
+                continue
+        style = _span_style(span, base, main_size)
+        runs.append((text, style))
+        last = text
         previous = span
-    return out
+    return runs
+
+
+def _span_text(spans: list[dict]) -> str:
+    """The plain text of a row of spans (see ``_span_runs``)."""
+    size = max((s.get("size", 10) for s in spans), default=10)
+    return "".join(text for text, _ in _span_runs(spans, size))
+
+
+def _span_style(span: dict, base: float | None, main_size: float) -> str | None:
+    size = span.get("size", main_size)
+    if base is not None and text_is_word(span) and size < 0.9 * main_size:
+        y = span.get("origin", (0, base))[1]
+        if y < base - 0.12 * main_size:
+            return "sup"
+        if y > base + 0.08 * main_size:
+            return "sub"
+    if _MATH_ITALIC.search(span.get("font", "")) and span["text"].strip():
+        return "var"
+    return None
+
+
+def text_is_word(span: dict) -> bool:
+    return bool(span.get("text", "").strip())
+
+
+_MATH_ITALIC = re.compile(r"(CMMI|txmi|pxmi|Math.*Italic|STIXMath)", re.I)
 
 
 def _split_block(lines: list[Line], page: int, origin: TextOrigin) -> list[TextBlock]:

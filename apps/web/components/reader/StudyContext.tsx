@@ -91,6 +91,11 @@ type StudyState = {
 
 const StudyContext = createContext<StudyState | null>(null);
 
+/** For small add-on buttons: null outside a provider, so they hide instead of crashing the page. */
+export function useOptionalStudy(): StudyState | null {
+  return useContext(StudyContext);
+}
+
 export function useStudy(): StudyState {
   const value = useContext(StudyContext);
   if (!value) throw new Error("useStudy must be used inside <StudyProvider>");

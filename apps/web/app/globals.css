@@ -1152,6 +1152,9 @@ dialog.settings {
   width: min(34rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   box-shadow: var(--shadow-lg);
+  /* It is opened from the header, whose links must not wrap; its text must. */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 dialog.settings::backdrop { background: rgb(0 0 0 / 0.35); backdrop-filter: blur(4px); }
 .settings-header {
@@ -1224,4 +1227,39 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.35); backdrop-filter: blur
   body { background: #fff; color: #000; }
   .figure, .table-block, .equation { break-inside: avoid; }
   .figure-frame, .table-scroll { box-shadow: none; }
+}
+
+/* ---------- Quiet block menus, math typesetting ----------------------------------------- */
+
+.block-more { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; margin-top: 0.2rem; }
+.block-more-button { opacity: 0.45; transition: opacity 0.15s; }
+.block-more-button:hover,
+.block-more-button:focus-visible,
+.block-more-button[aria-expanded="true"],
+.figure:hover .block-more-button,
+.table-block:hover .block-more-button,
+.equation:hover .block-more-button { opacity: 1; }
+@media (hover: none) { .block-more-button { opacity: 0.8; } }
+.block-actions[hidden] { display: none; }
+
+/* Browsers typeset MathML natively; prefer a real math font where one exists. */
+math {
+  font-family: "STIX Two Math", "Latin Modern Math", "Cambria Math", "Noto Sans Math", math;
+}
+.equation math[display="block"] { font-size: 1.12em; margin: 0; }
+.equation-math { overflow-x: auto; overflow-y: hidden; padding: 0.25rem 0; max-width: 100%; }
+.equation-math math mtable { text-align: left; }
+
+/* Inline math inside sentences: x_i, P^(k). Keep line spacing even. */
+.passage-text sub,
+.passage-text sup { font-size: 0.72em; line-height: 0; position: relative; vertical-align: baseline; }
+.passage-text sup { top: -0.45em; }
+.passage-text sub { top: 0.25em; }
+.math-var { font-style: italic; }
+.equation .block-more { align-items: center; }
+
+/* Links inside a sentence must not rely on colour alone. */
+.figure-missing a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }

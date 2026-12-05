@@ -26,10 +26,13 @@ export type HeadingNode = Base & {
   text: string;
   number: string | null;
 };
+/** A styled range of a paragraph's text: a subscript, superscript or math variable. */
+export type Mark = { start: number; end: number; style: "sub" | "sup" | "var" };
 export type ParagraphNode = Base & {
   type: "paragraph";
   text: string;
   role: "body" | "abstract" | "authors";
+  marks?: Mark[];
 };
 export type ListNode = Base & {
   type: "list";
@@ -58,6 +61,10 @@ export type EquationNode = Base & {
   number: string | null;
   text: string;
   spoken: string;
+  /** The equation rebuilt from the page layout, as MathML (no AI involved). */
+  mathml?: string | null;
+  /** The same as LaTeX, for copying. */
+  tex?: string | null;
   latex: GeneratedText | null;
   explanation: GeneratedText | null;
   symbols: { symbol: string; meaning: string }[];

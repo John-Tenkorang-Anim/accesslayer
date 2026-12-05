@@ -5,11 +5,12 @@
  * Shown as small text buttons, so the content stays the focus.
  */
 
-import { useStudy } from "./StudyContext";
+import { useOptionalStudy } from "./StudyContext";
 
 export function ExplainButton({ nodeId, label = "Explain simply" }: { nodeId: string; label?: string }) {
-  const { aiAvailable, explain } = useStudy();
-  if (!aiAvailable) return null;
+  const study = useOptionalStudy();
+  if (!study?.aiAvailable) return null;
+  const { explain } = study;
   return (
     // An empty node id means "the whole document".
     <button type="button" className="text-button" onClick={() => explain(nodeId || null)}>
@@ -19,8 +20,9 @@ export function ExplainButton({ nodeId, label = "Explain simply" }: { nodeId: st
 }
 
 export function AskButton({ nodeId }: { nodeId: string }) {
-  const { aiAvailable, setAskFocus, openPanel } = useStudy();
-  if (!aiAvailable) return null;
+  const study = useOptionalStudy();
+  if (!study?.aiAvailable) return null;
+  const { setAskFocus, openPanel } = study;
   return (
     <button
       type="button"

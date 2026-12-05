@@ -27,6 +27,7 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
         <Passage
           nodeId={node.id}
           text={node.text}
+          marks={node.marks}
           className={node.role === "body" ? undefined : node.role}
         />
       );

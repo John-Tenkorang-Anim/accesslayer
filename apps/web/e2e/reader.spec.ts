@@ -101,6 +101,7 @@ test("upload, read, navigate, give feedback and delete", async ({ page }) => {
   await expect(equation.getByRole("math", { name: "T equals C plus a N plus b M" })).toBeAttached();
 
   // Feedback.
+  await figure.getByRole("button", { name: "More for Figure 1" }).click();
   await figure.getByText("Report a problem").click();
   await figure.getByLabel("Partly").check();
   await figure.getByLabel("Information is missing").check();

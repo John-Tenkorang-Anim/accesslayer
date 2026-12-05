@@ -20,6 +20,7 @@ import { sourcePageHref } from "@/lib/api";
 import type { TableNode } from "@/lib/ir";
 
 import { AskButton, ExplainButton } from "./BlockActions";
+import { BlockMore } from "./BlockMore";
 import { FeedbackForm } from "./FeedbackForm";
 import { blockLabel, captionBody } from "./labels";
 import { useStudy } from "./StudyContext";
@@ -108,7 +109,7 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
           <div
             className="table-scroll table-grid-view"
             role="region"
-            aria-labelledby={captionId}
+            aria-label={`${label}, scrollable`}
             tabIndex={0}
           >
             <table aria-labelledby={captionId}>
@@ -173,7 +174,7 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
         </p>
       )}
 
-      <div className="block-actions">
+      <BlockMore label={label}>
         <ExplainButton nodeId={node.id} />
         <AskButton nodeId={node.id} />
         {numeric.length > 0 && (
@@ -235,7 +236,7 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
           </a>
         )}
         <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
-      </div>
+      </BlockMore>
     </figure>
   );
 }

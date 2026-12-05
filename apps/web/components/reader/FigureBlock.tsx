@@ -2,6 +2,7 @@ import { figureUrl, sourcePageHref } from "@/lib/api";
 import type { FigureNode } from "@/lib/ir";
 
 import { AskButton, ExplainButton } from "./BlockActions";
+import { BlockMore } from "./BlockMore";
 import { FeedbackForm } from "./FeedbackForm";
 import { FigureImage } from "./FigureImage";
 import { blockLabel, captionBody } from "./labels";
@@ -49,7 +50,7 @@ export function FigureBlock({ node, documentId }: { node: FigureNode; documentId
         </AiContent>
       )}
 
-      <div className="block-actions">
+      <BlockMore label={label}>
         <ExplainButton nodeId={node.id} />
         <AskButton nodeId={node.id} />
         {node.labels.length > 0 && (
@@ -64,7 +65,7 @@ export function FigureBlock({ node, documentId }: { node: FigureNode; documentId
           </a>
         )}
         <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
-      </div>
+      </BlockMore>
     </figure>
   );
 }

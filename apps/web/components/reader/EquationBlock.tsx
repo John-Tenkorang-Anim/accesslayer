@@ -4,28 +4,36 @@ import { sourcePageHref } from "@/lib/api";
 import type { EquationNode } from "@/lib/ir";
 
 import { AskButton, ExplainButton } from "./BlockActions";
+import { BlockMore } from "./BlockMore";
+import { CopyButton } from "./CopyButton";
 import { FeedbackForm } from "./FeedbackForm";
 import { blockLabel } from "./labels";
 import { AiContent } from "./shared";
 
 /**
- * A displayed equation, set like math in a book: centered, with its number
- * at the right.
+ * A displayed equation, typeset like math in a book: centered, with its
+ * number at the right.
  *
- * Screen readers hear the spoken form (or navigate the MathML when the
- * notation was transcribed). Everything else (the words, the caveat about PDF
- * text, the original, an explanation) waits quietly under "More about this".
+ * The math is MathML rebuilt by the pipeline from where the symbols sit on the
+ * page (fractions, sums with limits, sub- and superscripts), so browsers
+ * typeset it and screen readers can read and navigate it. Nothing here is a
+ * picture of the page. If an equation could not be rebuilt, its text is shown
+ * with variables in italics.
+ *
+ * Everything else (the equation in words, LaTeX to copy, the original page,
+ * an explanation) waits behind one quiet "•••" button.
  */
 export function EquationBlock({ node, documentId }: { node: EquationNode; documentId: string }) {
   const label = blockLabel(node);
   const source = node.source[0];
-  const mathml = node.latex ? renderMath(node.latex.text) : "";
+  const mathml = node.mathml || (node.latex ? renderMath(node.latex.text) : "");
+  const tex = node.tex || node.latex?.text || null;
 
   return (
     <div id={node.id} className="equation" role="group" aria-label={label}>
       <div className="equation-row">
         {mathml ? (
-          // Temml produces MathML, which browsers and screen readers understand natively.
+          // Built by our own pipeline (escaped) or by Temml; both produce plain MathML.
           <div className="equation-math" dangerouslySetInnerHTML={{ __html: mathml }} />
         ) : (
           <div className="equation-math">
@@ -57,26 +65,27 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
         </AiContent>
       )}
 
-      <div className="block-actions">
+      <BlockMore label={label}>
         <ExplainButton nodeId={node.id} />
         <AskButton nodeId={node.id} />
         <details className="inline-details">
-          <summary>In words</summary>
+          <summary>Say it in words</summary>
           <p>{node.spoken}</p>
-          {!node.latex && (
+          {!mathml && (
             <p className="hint">
-              Read from the PDF’s text, which can lose fractions and exponents. Compare with the
-              original if something looks off.
+              This one could not be rebuilt from the page, so it is shown as plain text. Compare
+              with the original if something looks off.
             </p>
           )}
         </details>
+        {tex && <CopyButton text={tex} label="Copy LaTeX" />}
         {source && (
           <a className="text-button" href={sourcePageHref(documentId, source)}>
             Original page {source.page}
           </a>
         )}
         <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
-      </div>
+      </BlockMore>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import Script from "next/script";
 
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { APPLY_BEFORE_PAINT, defaults } from "@/lib/preferences";
@@ -29,10 +30,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     // The inline script may change data-* attributes before React hydrates.
     <html lang="en" data-scroll-behavior="smooth" {...defaultAttributes} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: APPLY_BEFORE_PAINT }} />
-      </head>
       <body>
+        <Script id="apply-preferences" strategy="beforeInteractive">
+          {APPLY_BEFORE_PAINT}
+        </Script>
         <div className="skip-links">
           <a href="#main">Skip to main content</a>
         </div>
