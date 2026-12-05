@@ -1,0 +1,116 @@
+# Accessibility
+
+> If AccessLayer itself is inaccessible, the project has failed. (README section 6)
+
+This page records how the application meets that bar, how it is tested, and
+the manual checks that automated tests cannot do.
+
+## Design decisions
+
+**Real HTML first.** The reader is rendered on the server as plain semantic
+HTML: `h1`–`h6`, `p`, `ul`/`ol`, `figure`/`figcaption`, `table` with
+`th scope`, MathML. It works with JavaScript turned off, and every screen
+reader's heading, list, table and landmark commands work on it. ARIA is used
+only where HTML has no equivalent (`role="group"` for equations, live
+regions for status).
+
+**Landmarks and skip link.** A "Skip to main content" link (first Tab stop),
+then `header`, `nav` "Site", `nav` "Contents" and `main`. On the reader page
+the contents come before `main`, and the skip link jumps past them.
+
+**One `h1` per page; levels never skip.** The pipeline repairs heading levels
+so the outline is navigable (see `_assign_heading_levels` in
+`pipeline/build.py`).
+
+**Native controls.** File input, radio buttons, checkboxes, `<details>` and
+`<dialog>` bring keyboard, focus and screen-reader behavior for free. The
+drag-and-drop area is an extra, never the only way.
+
+**Predictable focus.**
+- After a form error, focus moves to the field, which has `aria-invalid`
+  and an associated message.
+- The settings dialog returns focus to its button when closed.
+- When a deleted document disappears from the list, focus moves to the
+  list heading and the deletion is announced.
+- When conversion finishes, the result is announced and a link appears.
+  The page is never swapped out from under the reader.
+
+**Honest status.** Progress shows the pipeline's real stages, each with a
+text state ("done", "in progress", "not needed"), never a fake percentage.
+Stage changes are announced politely.
+
+**Nothing by color alone.** AI content carries the words "Written by AI".
+Stage icons have text equivalents. Errors start with a title sentence.
+
+**User-controlled presentation** (Reading settings): text size up to 200%,
+line spacing, font (including a wide-letter font), light, dark, high-contrast
+and sepia colors, line length, tables as a grid or as a list, page markers,
+source links, reduced motion. These are capabilities, not disability
+"modes" (README section 40). They are applied before first paint, so the page
+never flashes in the wrong style.
+
+**Reflow and zoom.** Layout is fluid and in `rem`; pinch-zoom is never
+disabled. Wide tables scroll inside a focusable, labeled region (WCAG 1.4.10
+allows two-dimensional scrolling for data tables).
+
+**Motion.** The only animation (the current-stage pulse) is off when the OS
+asks for reduced motion or the setting is on.
+
+**Windows High Contrast.** `forced-colors` styles keep borders and focus
+visible.
+
+## Automated tests
+
+`apps/web/e2e/reader.spec.ts` (Playwright + axe-core) runs on every CI build:
+
+- axe (WCAG 2.0/2.1/2.2 A and AA, plus best practices) on the home page, the
+  reader, the open settings dialog, and the reader at 200% text in
+  high-contrast colors. Zero violations is the bar.
+- The skip link is the first Tab stop and becomes visible.
+- Form errors focus the field and set `aria-invalid`.
+- The outline has one `h1`, and sections are `h2`/`h3`.
+- Tables expose column headers and row headers; values are exact.
+- Figures are named by their caption; original images load.
+- Escape closes settings and focus returns to the button.
+- Settings persist across reloads.
+- The reader works with JavaScript disabled.
+
+## Manual checklist
+
+Automated tools find a fraction of real problems. Before a release, and
+after any reader change, test with real assistive technology.
+
+**VoiceOver (macOS: Cmd+F5) with Safari**
+- [ ] Rotor → Headings lists every section, nested correctly.
+- [ ] Rotor → Landmarks shows Site, Contents and Main.
+- [ ] In a table, Ctrl+Option+arrows announce the column header with each cell.
+- [ ] A figure is announced with its caption; "Written by AI" is spoken before the description.
+- [ ] Equations: "Read aloud" sounds natural; MathML (when present) is navigable.
+- [ ] Conversion progress is announced without moving focus.
+- [ ] Settings dialog: announced as a dialog, Escape closes it.
+
+**NVDA (Windows) with Firefox or Chrome**
+- [ ] H / 2 / 3 jump through headings; T jumps to tables; D through landmarks.
+- [ ] Browse mode reads paragraphs in the original reading order.
+
+**Keyboard only**
+- [ ] Every control is reachable with Tab and visibly focused.
+- [ ] No keyboard traps (dialog, details, table scroll regions).
+
+**Zoom and reflow**
+- [ ] Browser zoom at 400% at 1280px width: no horizontal page scroll (tables excepted).
+- [ ] Text size "Largest" plus line spacing "Extra": nothing overlaps or is cut off.
+
+**Low vision**
+- [ ] High-contrast and dark colors: all text, borders and focus rings visible.
+- [ ] Windows High Contrast (forced colors) mode.
+
+Write down every frustrating interaction (README, day 11). Fix the worst
+ones before adding features.
+
+## Known gaps (v0.1)
+
+- Document language is always `en`; non-English papers are announced with the wrong voice.
+- Footnotes appear where they sit on the page, not linked from their reference marks.
+- Inline math inside paragraphs is not detected; only display equations are.
+- Tables are only recovered when PyMuPDF's table finder detects them (ruled tables work best).

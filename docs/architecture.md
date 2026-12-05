@@ -1,0 +1,127 @@
+# Architecture
+
+This is a map of how AccessLayer v0.1 works, for anyone reading the code for
+the first time. The README explains *why*; this explains *where*.
+
+## The one idea
+
+AccessLayer is built like a compiler:
+
+```
+PDF  ──parse once──▶  Semantic IR (JSON)  ──render many ways──▶  accessible reader
+```
+
+The **Semantic IR** is the contract in the middle. The pipeline only produces
+it; the reader only consumes it. Changing how tables are *detected* never
+touches how tables are *shown*, and a new view (large print, audio, an API
+for other products) needs no new parsing.
+
+## Components
+
+```
+ Browser ── Next.js reader (apps/web) ──HTTP──▶ FastAPI (apps/api/accesslayer/api)
+                                                  │  upload → store PDF → enqueue job → 202
+                                                  ▼
+                                         jobs table (durable queue)
+                                                  │  claimed with a lease
+                                                  ▼
+                                         Worker (accesslayer/jobs/worker.py)
+                                                  │
+                     ┌────────────────────────────┴───────────────────────────┐
+                     ▼                                                        ▼
+          Pipeline (accesslayer/pipeline)                          Model gateway (accesslayer/ai)
+          deterministic: PDF → IR                                  only when the uploader opts in
+                     │                                                        │
+                     └──────────────▶ validated IR ◀── descriptions added ────┘
+                                          │
+                                          ▼
+                     object storage: documents/<id>/semantic.json
+```
+
+| Piece | Where | Responsibility |
+|---|---|---|
+| Semantic IR | `apps/api/accesslayer/ir/` | Node types, provenance, validation. Spec: [semantic-ir.md](semantic-ir.md). |
+| Pipeline | `apps/api/accesslayer/pipeline/` | PDF → IR. No database, no HTTP, no AI. |
+| Model gateway | `apps/api/accesslayer/ai/` | The only code that calls a model. Caches, logs, isolates failures. |
+| Job queue | `apps/api/accesslayer/jobs/` | Durable jobs, leases, retries, explicit states. |
+| API | `apps/api/accesslayer/api/` | Upload, status, IR, page images, feedback, delete. |
+| Storage | `apps/api/accesslayer/storage.py` | Local files now; the `Storage` protocol allows S3/MinIO later. |
+| Reader | `apps/web/` | Renders the IR as semantic HTML; reading settings. |
+| Evaluation | `apps/api/accesslayer/evaluation/` | Scores the pipeline against annotated PDFs. |
+
+## The pipeline, stage by stage
+
+Each stage is one file in `pipeline/`, and `run.py` calls them in order. The
+job's state in the database follows the stages, so the progress the user sees
+is real.
+
+| Job state | What happens | Files |
+|---|---|---|
+| `PARSING` | Open and validate the PDF (not a PDF? encrypted? too long?). Extract text with font, size, weight and position. Split blocks where size or weight changes, so a heading glued to its paragraph becomes two blocks. | `extract.py` |
+| `OCR` | Only for pages with no text layer. Uses Tesseract through PyMuPDF if installed; otherwise the reader is told plainly that the page could not be read. Skipped when not needed. | `extract.py` |
+| `LAYOUT` | Remove running headers, footers and page numbers. Find tables (`tables.py`) and figures (`figures.py`). Text inside a figure becomes its `labels`, not body text. | `artifacts.py`, `tables.py`, `figures.py` |
+| `SEMANTIC_PROCESSING` | Order each page with recursive XY-cut (`reading_order.py`). Classify blocks (`classify.py`). Assemble nodes and repair what layout broke: join paragraphs split across columns and pages, merge list fragments, build the reference list, assign heading levels (`build.py`). Then optional AI enrichment. | `reading_order.py`, `classify.py`, `build.py`, `ai/enrich.py` |
+| `VALIDATING` | Integrity checks (fail the job if broken) and accessibility findings (shown to the user). | `ir/validate.py` |
+| `READY` / `FAILED` | IR written to storage, or a plain-language error is recorded. | `jobs/worker.py` |
+
+### Why rules and not a model for layout?
+
+The README's rule: *deterministic extraction whenever possible; models when
+semantic inference is actually required.* Typography and geometry recover
+headings, order, lists and tables well for born-digital papers, at no cost,
+with explainable decisions and no hallucination risk. Models are used for what
+rules cannot do: describing what a figure *shows* and explaining notation.
+Each rule is small and named so it can become an evaluation category.
+
+## AI, carefully
+
+```
+pipeline ─▶ AIEnricher ─▶ ModelGateway ─▶ ModelProvider (AnthropicProvider | fake in tests)
+                               ├─ cache:   sha256(task, model, prompt version, image, context)
+                               ├─ registry: every call → predictions table
+                               └─ failure isolation: refused/failed → None, document still ships
+```
+
+- **Opt-in twice.** The operator enables a provider
+  (`ACCESSLAYER_MODEL_PROVIDER=anthropic`), and the uploader ticks a box that
+  says exactly what is sent.
+- **Grounded.** Figure prompts include the caption, the text printed inside
+  the figure, and the sentences that cite the figure. The prompt asks for
+  uncertainty to be listed, not guessed past.
+- **Separated.** AI output lives only in `GeneratedText` fields, which name
+  the model, prompt version and prediction id. Exact content (`caption`,
+  table cells, `Equation.text`) is never rewritten.
+- **Structured.** Responses are validated against Pydantic schemas
+  (structured outputs) before use.
+- **Versioned.** Prompts live in `ai/prompts.py` with version strings. Change
+  a prompt, bump the version: old outputs stay traceable and the cache won't
+  serve stale answers.
+
+## Reliability
+
+| Failure | Handling |
+|---|---|
+| Not a PDF, corrupt, password-protected, too many pages | `PermanentError` → `FAILED` at once with a message saying what to do. |
+| Worker crash mid-job | The lease expires; another worker reclaims the job (`attempts` + 1). |
+| Unexpected exception | Retried with exponential backoff up to `max_attempts`, then `FAILED` (dead letter, retryable by hand). |
+| Model timeout, refusal, malformed output | That one element has no description; the document is still delivered, with a note. |
+| Document deleted while processing | The worker checks before writing and abandons the job. |
+| Two workers race for a job | Conditional `UPDATE`: exactly one wins. |
+
+Stage durations are stored in `jobs.timings_ms` and logs are JSON lines. This
+is the base for the metrics and tracing planned in the README (sections 21
+and 31).
+
+## What's deliberately simple in v0.1
+
+These are choices, each with an upgrade path. See the ADRs in [adr/](adr/).
+
+- **SQLite by default**, PostgreSQL by setting `ACCESSLAYER_DATABASE_URL`.
+  Tables are created with `create_all`; adopt Alembic when the schema settles.
+- **A DB-backed queue** instead of Redis + Celery ([ADR 002](adr/002-job-queue.md)).
+- **Local file storage** behind a `Storage` protocol ([ADR 003](adr/003-object-storage.md)).
+- **No authentication.** v0.1 is a single-user local tool. **Do not expose
+  it to the internet** until auth and per-user document ownership exist.
+- **One Python package, two processes** (API + worker) instead of separate
+  worker services. The README's `workers/` split can happen once stages
+  need different hardware (for example GPU layout models).
