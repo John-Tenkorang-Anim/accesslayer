@@ -18,8 +18,9 @@ make setup   # install the API (Python venv) and the web app (npm)
 make dev     # API on http://localhost:8000, reader on http://localhost:3000
 ```
 
-Open http://localhost:3000, choose a PDF, and select **Convert document**. When
-it's ready, select **Open the document**.
+Open **http://localhost:3000**, choose a PDF, and select **Convert document**.
+When it's ready, select **Open the document**. (Port 8000 is the API the app talks
+to; opening it in a browser only shows a short "this is the API" page.)
 
 Other commands: `make test` (all tests, including browser accessibility checks),
 `make lint`, `make bench` (score the pipeline), `make help`.

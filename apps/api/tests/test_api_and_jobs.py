@@ -156,3 +156,9 @@ def test_unknown_document_ids(client):
     assert client.get("/documents/../../etc").status_code == 404
     with session_scope() as session:
         assert session.query(Document).count() == 0
+
+
+def test_api_front_page_points_to_the_web_app(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Open AccessLayer" in response.text and "http://localhost:3000" in response.text

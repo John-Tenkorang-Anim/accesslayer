@@ -16,6 +16,7 @@ DELETE /documents/{id}                          delete the document and everythi
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from typing import Annotated
 
@@ -31,7 +32,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -85,6 +86,25 @@ def _get_document(session: Session, document_id: str) -> Document:
 
 
 # --- Meta ------------------------------------------------------------------------
+
+
+@router.get("/", response_class=HTMLResponse, include_in_schema=False)
+def index(settings: SettingsDep) -> str:
+    """People who open the API address in a browser get pointed to the app."""
+    web = html.escape(settings.web_url)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AccessLayer API</title>
+<style>body{{font:1.1rem/1.6 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}}
+a{{color:#0b4fc4}}</style></head>
+<body><main>
+<h1>This is the AccessLayer API</h1>
+<p>The API is running. It is the server the reader talks to, so there is nothing to read here.</p>
+<p><a href="{web}">Open AccessLayer</a> to upload and read documents.</p>
+<p>For developers: <a href="/docs">interactive API documentation</a> and
+<a href="/health">health check</a>.</p>
+</main></body></html>"""
 
 
 @router.get("/health")

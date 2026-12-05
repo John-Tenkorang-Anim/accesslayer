@@ -14,7 +14,11 @@ setup: ## Install everything (Python venv + npm packages + test browser)
 	cd $(WEB) && npm install && npx playwright install chromium
 
 dev: ## Run the API (with embedded worker) and the web app together
-	@echo "API: http://localhost:8000   Web: http://localhost:3000   (Ctrl+C stops both)"
+	@echo ""
+	@echo "  Open AccessLayer:  http://localhost:3000"
+	@echo "  (The API runs on http://localhost:8000; the app uses it, you don't need to open it.)"
+	@echo "  Press Ctrl+C to stop both."
+	@echo ""
 	@trap 'kill 0' INT TERM; \
 	  (cd $(API) && .venv/bin/uvicorn accesslayer.api.app:app --reload --port 8000) & \
 	  (cd $(WEB) && npm run dev) & \

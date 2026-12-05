@@ -60,6 +60,8 @@ class Settings(BaseSettings):
 
     # --- HTTP --------------------------------------------------------------
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    web_url: str = "http://localhost:3000"
+    """Where the reader (web app) runs; the API's front page links to it."""
 
     @property
     def resolved_database_url(self) -> str:
