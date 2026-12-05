@@ -16,19 +16,26 @@ from pydantic import BaseModel
 
 from accesslayer.ai import prompts
 from accesslayer.ai.types import (
+    Answer,
+    AskRequest,
     EquationExplanation,
     EquationRequest,
+    ExplainRequest,
+    Explanation,
     FigureDescription,
     FigureRequest,
     ModelCall,
     ModelOutputError,
     ModelRefusal,
+    Source,
 )
 
 T = TypeVar("T", bound=BaseModel)
 
 # On a policy decline, the API retries the request on a fallback model itself.
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 3}
+_MAX_RESUMES = 3
 
 
 class AnthropicProvider:
@@ -55,8 +62,99 @@ class AnthropicProvider:
             output=EquationExplanation,
         )
 
-    def _call(self, *, system: str, image_png: bytes, text: str, output: type[T]) -> ModelCall[T]:
+    def explain(self, req: ExplainRequest) -> ModelCall[Explanation]:
+        return self._call(
+            system=prompts.EXPLAIN_SYSTEM,
+            image_png=None,
+            text=prompts.explain_user_text(req),
+            output=Explanation,
+        )
+
+    def ask(self, req: AskRequest) -> ModelCall[Answer]:
+        """Answer a question about a paper, optionally searching the web.
+
+        The paper's text goes first with a cache breakpoint, so follow-up
+        questions about the same paper reuse the cached prefix.
+        """
         started = time.perf_counter()
+        turns = [*req.history, None]  # None marks the new question
+        messages: list[dict] = []
+        for i, turn in enumerate(turns):
+            text = prompts.ask_user_text(req) if turn is None else turn.text
+            role = "user" if turn is None else turn.role
+            content: list[dict] = [{"type": "text", "text": text}]
+            if i == 0:
+                content.insert(
+                    0,
+                    {
+                        "type": "text",
+                        "text": prompts.ask_document_text(req),
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                )
+            messages.append({"role": role, "content": content})
+
+        params = {
+            "model": self.model,
+            "max_tokens": 16000,
+            "system": prompts.ASK_SYSTEM,
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": self.effort},
+            "betas": [_FALLBACK_BETA],
+            "fallbacks": "default",
+        }
+        if req.web_search:
+            params["tools"] = [_WEB_SEARCH_TOOL]
+
+        response = self._client.beta.messages.create(messages=messages, **params)
+        # A long server-side search can pause; send the turn back to resume it.
+        resumes = 0
+        while response.stop_reason == "pause_turn" and resumes < _MAX_RESUMES:
+            messages.append({"role": "assistant", "content": response.content})
+            response = self._client.beta.messages.create(messages=messages, **params)
+            resumes += 1
+
+        if response.stop_reason == "refusal":
+            raise ModelRefusal(getattr(response.stop_details, "category", None) or "refused")
+        text_parts: list[str] = []
+        sources: dict[str, Source] = {}
+        for block in response.content:
+            if getattr(block, "type", None) != "text":
+                continue
+            text_parts.append(block.text)
+            for citation in getattr(block, "citations", None) or []:
+                url = getattr(citation, "url", None)
+                if url and url not in sources:
+                    sources[url] = Source(title=getattr(citation, "title", None) or url, url=url)
+        answer = "".join(text_parts).strip()
+        if not answer:
+            raise ModelOutputError(f"No answer (stop_reason={response.stop_reason})")
+
+        return ModelCall(
+            output=Answer(text=answer, sources=list(sources.values())),
+            model=response.model,
+            latency_ms=(time.perf_counter() - started) * 1000,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+        )
+
+    def _call(
+        self, *, system: str, image_png: bytes | None, text: str, output: type[T]
+    ) -> ModelCall[T]:
+        started = time.perf_counter()
+        content: list[dict] = [{"type": "text", "text": text}]
+        if image_png is not None:
+            content.insert(
+                0,
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": base64.standard_b64encode(image_png).decode("ascii"),
+                    },
+                },
+            )
         response = self._client.beta.messages.parse(
             model=self.model,
             max_tokens=16000,
@@ -66,22 +164,7 @@ class AnthropicProvider:
             betas=[_FALLBACK_BETA],
             fallbacks="default",
             output_format=output,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "image/png",
-                                "data": base64.standard_b64encode(image_png).decode("ascii"),
-                            },
-                        },
-                        {"type": "text", "text": text},
-                    ],
-                }
-            ],
+            messages=[{"role": "user", "content": content}],
         )
         latency_ms = (time.perf_counter() - started) * 1000
 

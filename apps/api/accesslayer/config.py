@@ -33,7 +33,8 @@ class Settings(BaseSettings):
 
     # --- Upload limits -----------------------------------------------------
     max_upload_mb: int = 50
-    max_pages: int = 400
+    max_pages: int = 1500
+    """Books converted from EPUB can be long; 1500 letter pages is a long novel."""
 
     # --- Jobs --------------------------------------------------------------
     embedded_worker: bool = True
@@ -57,6 +58,8 @@ class Settings(BaseSettings):
     ai_max_figures_per_document: int = 40
     ai_max_equations_per_document: int = 60
     ai_concurrency: int = 4
+    ai_web_search: bool = True
+    """Let "Ask about this paper" search the web for background (the reader still opts in)."""
 
     # --- HTTP --------------------------------------------------------------
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]

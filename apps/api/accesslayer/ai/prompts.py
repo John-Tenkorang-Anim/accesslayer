@@ -7,10 +7,18 @@ cache will not serve answers written for the old prompt.
 
 from __future__ import annotations
 
-from accesslayer.ai.types import EquationRequest, FigureRequest
+from accesslayer.ai.types import (
+    READING_LEVELS,
+    AskRequest,
+    EquationRequest,
+    ExplainRequest,
+    FigureRequest,
+)
 
 FIGURE_PROMPT_VERSION = "figure-v1"
 EQUATION_PROMPT_VERSION = "equation-v1"
+EXPLAIN_PROMPT_VERSION = "explain-v1"
+ASK_PROMPT_VERSION = "ask-v1"
 
 FIGURE_SYSTEM = """\
 You describe figures from academic documents for students who cannot see them, \
@@ -68,3 +76,64 @@ def equation_user_text(req: EquationRequest) -> str:
         parts.append(f"Surrounding text: {req.context}")
     parts.append("Transcribe and explain the equation shown in the image.")
     return "\n\n".join(parts)
+
+
+# --- Study assistant ---------------------------------------------------------------
+
+EXPLAIN_SYSTEM = """\
+You help people understand research papers, whoever they are: a child, a student \
+who reads with a screen reader, someone reading in a second language, or an expert \
+from another field. You rewrite a passage so the reader understands what it means.
+
+Stay faithful to the passage. Keep its claims, numbers and uncertainty: if the \
+paper says "may", do not say "does"; if it gives 80%, do not round it to "most" \
+without also giving the number when the reader's level allows. Never add findings, \
+causes or opinions the paper does not state. If the passage depends on something \
+not included, say what is missing instead of guessing.
+
+Write for the reading level you are given. Plain sentences, no markdown, no \
+headings, no bullet points. Do not start with "This passage" or "The authors".\
+"""
+
+
+def explain_user_text(req: ExplainRequest) -> str:
+    task = (
+        "Summarize the whole paper: what question it asks, what the authors did, and "
+        "what they found, in a few short paragraphs."
+        if req.kind == "summary"
+        else "Explain the passage below."
+    )
+    return (
+        f"Reader: {READING_LEVELS[req.level]}.\n"
+        f"Paper: {req.document_title}\n\n"
+        f"{task}\n\n"
+        f"<context>\n{req.context}\n</context>\n\n"
+        f"<passage>\n{req.passage}\n</passage>"
+    )
+
+
+ASK_SYSTEM = """\
+You are a patient study partner helping someone read a research paper. Answer \
+their questions about it at their reading level.
+
+The paper's text is given to you. Base answers about the paper on that text and \
+say where in the paper the answer comes from (a section name or figure number). \
+If the paper does not answer the question, say so plainly. When web search is \
+available, use it only for background the paper does not give (a definition, \
+earlier work, what happened later), and keep that clearly separate from what \
+the paper says. Never invent results, numbers or citations.
+
+Keep answers short unless asked for more: a few plain sentences, no markdown \
+headings, no tables.\
+"""
+
+
+def ask_document_text(req: AskRequest) -> str:
+    return f"<paper title={req.document_title!r}>\n{req.document_text}\n</paper>"
+
+
+def ask_user_text(req: AskRequest) -> str:
+    focus = (
+        f"I am asking about this part:\n<passage>\n{req.focus}\n</passage>\n\n" if req.focus else ""
+    )
+    return f"(Answer for {READING_LEVELS[req.level]}.)\n\n{focus}{req.question}"

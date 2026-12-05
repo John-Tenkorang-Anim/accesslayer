@@ -1,0 +1,290 @@
+"""Study tools: the reader's own layer on top of a document.
+
+    GET    /documents/{id}/annotations          highlights and notes
+    POST   /documents/{id}/annotations
+    PATCH  /documents/{id}/annotations/{aid}    change the note or color
+    DELETE /documents/{id}/annotations/{aid}
+
+    POST   /documents/{id}/explain              a passage (or the whole paper) at a reading level
+    POST   /documents/{id}/ask                  a question about the paper (web search optional)
+
+Explain and ask send text to the configured AI provider, so they only work
+when the operator has enabled one, and only when a reader asks: each request
+is one deliberate click. Nothing is sent in the background.
+"""
+
+from __future__ import annotations
+
+import threading
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from accesslayer.ai.gateway import ModelGateway, StudyResult, build_gateway
+from accesslayer.ai.types import AskRequest, ChatTurn, ExplainRequest, ReadingLevel
+from accesslayer.api.routes import (
+    SessionDep,
+    SettingsDep,
+    StorageDep,
+    _get_document,
+    _problem,
+)
+from accesslayer.config import Settings
+from accesslayer.db import Annotation, Document, JobState, new_id, utcnow
+from accesslayer.ir.schema import SemanticDocument
+from accesslayer.ir.text import document_text, node_text, section_context
+from accesslayer.storage import Storage, semantic_key
+
+router = APIRouter()
+
+Color = Literal["yellow", "green", "blue", "pink", "purple"]
+
+# --- Dependencies -------------------------------------------------------------------
+
+_gateway_lock = threading.Lock()
+_gateways: dict[str, ModelGateway | None] = {}
+
+
+def get_gateway(settings: SettingsDep) -> ModelGateway | None:
+    """One gateway (and HTTP client) per provider configuration, reused across requests."""
+    key = f"{settings.model_provider}:{settings.anthropic_model}:{settings.model_effort}"
+    with _gateway_lock:
+        if key not in _gateways:
+            _gateways[key] = build_gateway(settings)
+        return _gateways[key]
+
+
+GatewayDep = Annotated[ModelGateway | None, Depends(get_gateway)]
+
+
+def _require_ai(gateway: ModelGateway | None) -> ModelGateway:
+    if gateway is None:
+        raise _problem(
+            503,
+            "AI help is turned off on this server. The person running AccessLayer can turn it "
+            "on with ACCESSLAYER_MODEL_PROVIDER=anthropic.",
+        )
+    return gateway
+
+
+def _load_ir(document: Document, storage: Storage) -> SemanticDocument:
+    if document.status != JobState.READY or not storage.exists(semantic_key(document.id)):
+        raise _problem(409, "This document is not ready yet.")
+    return SemanticDocument.model_validate_json(storage.get(semantic_key(document.id)))
+
+
+# --- Annotations --------------------------------------------------------------------
+
+
+class AnnotationIn(BaseModel):
+    node_id: str = Field(max_length=40)
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    quote: str = Field(max_length=10_000)
+    color: Color = "yellow"
+    note: str | None = Field(default=None, max_length=10_000)
+
+
+class AnnotationPatch(BaseModel):
+    color: Color | None = None
+    note: str | None = Field(default=None, max_length=10_000)
+
+
+class AnnotationView(BaseModel):
+    id: str
+    node_id: str
+    start: int
+    end: int
+    quote: str
+    color: str
+    note: str | None
+    created_at: str
+
+    @classmethod
+    def of(cls, a: Annotation) -> AnnotationView:
+        return cls(
+            id=a.id,
+            node_id=a.node_id,
+            start=a.start,
+            end=a.end,
+            quote=a.quote,
+            color=a.color,
+            note=a.note,
+            created_at=a.created_at.isoformat(),
+        )
+
+
+@router.get("/documents/{document_id}/annotations", response_model=list[AnnotationView])
+def list_annotations(document_id: str, session: SessionDep) -> list[AnnotationView]:
+    document = _get_document(session, document_id)
+    rows = session.scalars(
+        select(Annotation)
+        .where(Annotation.document_id == document.id)
+        .order_by(Annotation.created_at)
+    )
+    return [AnnotationView.of(a) for a in rows]
+
+
+@router.post("/documents/{document_id}/annotations", status_code=201, response_model=AnnotationView)
+def create_annotation(
+    document_id: str, body: AnnotationIn, session: SessionDep, storage: StorageDep
+) -> AnnotationView:
+    document = _get_document(session, document_id)
+    ir = _load_ir(document, storage)
+    node = next((n for n in ir.nodes if n.id == body.node_id), None)
+    if node is None:
+        raise _problem(422, "That passage is not part of this document.")
+    text = node_text(node)
+    if body.end <= body.start or body.end > len(text):
+        raise _problem(422, "The selected text could not be found in that passage.")
+
+    annotation = Annotation(
+        id=new_id("ann"),
+        document_id=document.id,
+        node_id=body.node_id,
+        start=body.start,
+        end=body.end,
+        quote=text[body.start : body.end],  # trust the document, not the client
+        color=body.color,
+        note=(body.note or "").strip() or None,
+    )
+    session.add(annotation)
+    session.flush()
+    return AnnotationView.of(annotation)
+
+
+@router.patch("/documents/{document_id}/annotations/{annotation_id}", response_model=AnnotationView)
+def update_annotation(
+    document_id: str, annotation_id: str, body: AnnotationPatch, session: SessionDep
+) -> AnnotationView:
+    annotation = _get_annotation(session, document_id, annotation_id)
+    if body.color is not None:
+        annotation.color = body.color
+    if "note" in body.model_fields_set:
+        annotation.note = (body.note or "").strip() or None
+    annotation.updated_at = utcnow()
+    session.flush()
+    return AnnotationView.of(annotation)
+
+
+@router.delete("/documents/{document_id}/annotations/{annotation_id}", status_code=204)
+def delete_annotation(document_id: str, annotation_id: str, session: SessionDep) -> Response:
+    session.delete(_get_annotation(session, document_id, annotation_id))
+    return Response(status_code=204)
+
+
+def _get_annotation(session, document_id: str, annotation_id: str) -> Annotation:
+    document = _get_document(session, document_id)
+    annotation = session.get(Annotation, annotation_id)
+    if annotation is None or annotation.document_id != document.id:
+        raise _problem(404, "That note no longer exists.")
+    return annotation
+
+
+# --- Explain and ask -------------------------------------------------------------------
+
+
+class ExplainIn(BaseModel):
+    level: ReadingLevel = "grade5"
+    node_id: str | None = Field(
+        default=None, max_length=40, description="Omit to summarize the whole paper."
+    )
+    quote: str | None = Field(
+        default=None, max_length=4_000, description="A selection inside the node to explain."
+    )
+
+
+class TurnIn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=8_000)
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=2_000)
+    level: ReadingLevel = "high_school"
+    node_id: str | None = Field(default=None, max_length=40)
+    quote: str | None = Field(default=None, max_length=4_000)
+    history: list[TurnIn] = Field(default_factory=list, max_length=12)
+    web_search: bool = False
+
+
+_UNAVAILABLE = "The AI could not answer right now. Please try again in a moment."
+
+
+@router.post("/documents/{document_id}/explain", response_model=StudyResult)
+def explain(
+    document_id: str,
+    body: ExplainIn,
+    session: SessionDep,
+    storage: StorageDep,
+    gateway: GatewayDep,
+) -> StudyResult:
+    gateway = _require_ai(gateway)
+    document = _get_document(session, document_id)
+    ir = _load_ir(document, storage)
+
+    if body.node_id is None:
+        req = ExplainRequest(
+            level=body.level,
+            document_title=ir.title,
+            passage=document_text(ir, limit=60_000),
+            context="",
+            kind="summary",
+        )
+    else:
+        node = next((n for n in ir.nodes if n.id == body.node_id), None)
+        if node is None:
+            raise _problem(422, "That passage is not part of this document.")
+        text = node_text(node)
+        if body.quote and body.quote.strip() not in text:
+            raise _problem(422, "The selected text could not be found in that passage.")
+        req = ExplainRequest(
+            level=body.level,
+            document_title=ir.title,
+            passage=(body.quote or text).strip(),
+            context=section_context(ir, node.id),
+        )
+
+    result = gateway.explain(document_id=document.id, node_id=body.node_id, req=req)
+    if result is None:
+        raise _problem(502, _UNAVAILABLE)
+    return result
+
+
+@router.post("/documents/{document_id}/ask", response_model=StudyResult)
+def ask(
+    document_id: str,
+    body: AskIn,
+    session: SessionDep,
+    storage: StorageDep,
+    settings: SettingsDep,
+    gateway: GatewayDep,
+) -> StudyResult:
+    gateway = _require_ai(gateway)
+    document = _get_document(session, document_id)
+    ir = _load_ir(document, storage)
+
+    focus = body.quote
+    if focus is None and body.node_id is not None:
+        node = next((n for n in ir.nodes if n.id == body.node_id), None)
+        focus = node_text(node) if node else None
+
+    req = AskRequest(
+        level=body.level,
+        document_title=ir.title,
+        document_text=document_text(ir),
+        question=body.question.strip(),
+        focus=focus,
+        history=tuple(ChatTurn(role=t.role, text=t.text) for t in body.history),
+        web_search=body.web_search and _web_search_allowed(settings),
+    )
+    result = gateway.ask(document_id=document.id, req=req)
+    if result is None:
+        raise _problem(502, _UNAVAILABLE)
+    return result
+
+
+def _web_search_allowed(settings: Settings) -> bool:
+    return settings.ai_web_search

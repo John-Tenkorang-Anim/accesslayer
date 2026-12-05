@@ -119,5 +119,6 @@ class FeedbackIn(BaseModel):
 class ServerConfig(BaseModel):
     ai_available: bool
     ai_provider: str | None
+    web_search: bool = False
     max_upload_mb: int
     max_pages: int

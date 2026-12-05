@@ -110,3 +110,15 @@ def test_span_text_keeps_space_spans_and_restores_implicit_spaces():
 def test_font_style_from_name(font, bold, italic):
     assert bool(_BOLD_NAME.search(font)) is bold
     assert bool(_ITALIC_NAME.search(font)) is italic
+
+
+def test_vector_figure_exports_as_svg_with_real_text():
+    import pymupdf
+
+    from accesslayer.pipeline.figure_export import export_figure
+
+    pdf = pymupdf.open(stream=journal_article(), filetype="pdf")
+    exported = export_figure(pdf, 1, (190, 460, 560, 660))
+    assert exported is not None and exported.media_type == "image/svg+xml"
+    svg = exported.data.decode()
+    assert "<text" in svg and "sans-serif" in svg  # labels stay text, with a fallback font

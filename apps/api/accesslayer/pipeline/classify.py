@@ -192,6 +192,12 @@ def _equation(block: TextBlock, text: str, page, stats) -> Classified | None:
     )
     if not looks_like_math or long_words > 5 or text.endswith("."):
         return None
+    if re.fullmatch(r"\(.*\)", text.strip()) and block.math_font_ratio < 0.35:
+        return None  # "(q = 0.4)": an aside in parentheses, read as part of the text
+    if len(text.split()) <= 4 and block.math_font_ratio < 0.35 and len(block.lines) == 1:
+        # "x = 3" set on its own line in a plain font is usually a short statement
+        # in running text, not displayed mathematics.
+        return None
     # Text-layer math loses layout (fractions, sub/superscripts): be honest about it.
     return Classified("equation", block, text, confidence=0.45, number=number)
 

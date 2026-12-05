@@ -63,7 +63,8 @@ def test_full_flow_upload_process_read_feedback_delete(client):
 
 
 def test_rejects_non_pdf_and_empty_files(client):
-    assert upload(client, b"just text", "notes.txt").status_code == 415
+    assert upload(client, b"PK\x03\x04 not a book", "report.docx").status_code == 415
+    assert upload(client, b"\xff\xfe\x00binary", "notes.txt").status_code == 415
     assert upload(client, b"just text", "fake.pdf").status_code == 415
     assert upload(client, b"", "empty.pdf").status_code == 422
 
@@ -162,3 +163,24 @@ def test_api_front_page_points_to_the_web_app(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "Open AccessLayer" in response.text and "http://localhost:3000" in response.text
+
+
+def test_books_and_plain_text_are_read_too(client):
+    from pdf_factory import epub_book
+
+    response = upload(client, epub_book(), "lighthouse.epub")
+    assert response.status_code == 202, response.text
+    doc_id = response.json()["id"]
+    assert Worker().run_once()
+    ir = client.get(f"/documents/{doc_id}/semantic").json()
+    headings = [n["text"] for n in ir["nodes"] if n["type"] == "heading"]
+    assert "Chapter Two" in headings
+    text = " ".join(n.get("text", "") for n in ir["nodes"] if n["type"] == "paragraph")
+    assert "The keeper climbed the stairs" in text
+
+    story = "A short story\n\nIt was a quiet morning when the letter arrived.\n" * 3
+    response = upload(client, story.encode(), "story.txt")
+    assert response.status_code == 202
+    assert Worker().run_once()
+    doc_id = response.json()["id"]
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "READY"

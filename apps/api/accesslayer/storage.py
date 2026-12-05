@@ -72,8 +72,17 @@ def original_key(document_id: str) -> str:
     return f"documents/{document_id}/original.pdf"
 
 
+def source_key(document_id: str, ext: str) -> str:
+    """The file as uploaded, when it was converted to PDF (an EPUB, a text file...)."""
+    return f"documents/{document_id}/source.{ext}"
+
+
 def semantic_key(document_id: str) -> str:
     return f"documents/{document_id}/semantic.json"
+
+
+def figure_key(document_id: str, node_id: str, ext: str) -> str:
+    return f"documents/{document_id}/figures/{node_id}.{ext}"
 
 
 def document_prefix(document_id: str) -> str:

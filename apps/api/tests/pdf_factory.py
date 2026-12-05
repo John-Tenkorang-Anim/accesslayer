@@ -332,3 +332,46 @@ def _text_serif(page: pymupdf.Page, x: float, y: float, w: float, text: str) -> 
     rect = pymupdf.Rect(x, y, x + w, y + 400)
     leftover = page.insert_textbox(rect, text, fontsize=BODY, fontname="tiro")
     return y + (400 - leftover if leftover >= 0 else 400) + BODY * 0.8
+
+
+# --- Books ------------------------------------------------------------------------
+
+
+def epub_book() -> bytes:
+    """A minimal two-chapter EPUB 3 book, built by hand so the test shows its structure."""
+    import io
+    import zipfile
+
+    chapter = """<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head>
+<body><h1>{title}</h1><p>{text}</p></body></html>"""
+    files = {
+        "META-INF/container.xml": """<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>
+</rootfiles></container>""",
+        "book.opf": """<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">test-book</dc:identifier><dc:title>The Lighthouse Keeper</dc:title>
+<dc:language>en</dc:language></metadata>
+<manifest>
+<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/>
+</manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>""",
+        "c1.xhtml": chapter.format(
+            title="Chapter One",
+            text="The keeper climbed the stairs every evening to light the great lamp. " * 6,
+        ),
+        "c2.xhtml": chapter.format(
+            title="Chapter Two",
+            text="One night the lamp would not light, and the ships drew closer. " * 6,
+        ),
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        # The mimetype entry must come first and be stored uncompressed.
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        for name, text in files.items():
+            z.writestr(name, text, compress_type=zipfile.ZIP_DEFLATED)
+    return buffer.getvalue()

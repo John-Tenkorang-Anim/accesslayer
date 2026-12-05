@@ -32,6 +32,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -43,15 +44,29 @@ from accesslayer.api.schemas import (
     ServerConfig,
 )
 from accesslayer.config import Settings, get_settings
-from accesslayer.db import Document, Feedback, Job, JobState, Prediction, new_id, session_scope
+from accesslayer.db import (
+    Annotation,
+    Document,
+    Feedback,
+    Job,
+    JobState,
+    Prediction,
+    new_id,
+    session_scope,
+)
 from accesslayer.ir.schema import SCHEMA_VERSION, SemanticDocument
 from accesslayer.jobs import queue
+from accesslayer.pipeline.errors import PermanentError
+from accesslayer.pipeline.figure_export import ExportedFigure, export_figure
+from accesslayer.pipeline.formats import detect_format, to_pdf
 from accesslayer.storage import (
     Storage,
     document_prefix,
+    figure_key,
     get_storage,
     original_key,
     semantic_key,
+    source_key,
 )
 
 router = APIRouter()
@@ -117,6 +132,7 @@ def config(settings: SettingsDep) -> ServerConfig:
     return ServerConfig(
         ai_available=settings.ai_enabled,
         ai_provider="Anthropic (Claude)" if settings.model_provider == "anthropic" else None,
+        web_search=settings.ai_enabled and settings.ai_web_search,
         max_upload_mb=settings.max_upload_mb,
         max_pages=settings.max_pages,
     )
@@ -130,12 +146,10 @@ async def upload_document(
     session: SessionDep,
     settings: SettingsDep,
     storage: StorageDep,
-    file: Annotated[UploadFile, File(description="An academic PDF")],
+    file: Annotated[UploadFile, File(description="A PDF, e-book (EPUB, MOBI, FB2), XPS or text")],
     use_ai: Annotated[bool, Form()] = False,
 ) -> JSONResponse:
     filename = (file.filename or "document.pdf").strip()[:255]
-    if not filename.lower().endswith(".pdf") and file.content_type != "application/pdf":
-        raise _problem(415, "Please choose a PDF file. Other file types aren't supported yet.")
 
     data = bytearray()
     while chunk := await file.read(_READ_CHUNK):
@@ -146,8 +160,17 @@ async def upload_document(
             )
     if not data:
         raise _problem(422, "This file is empty. Please choose another file.")
-    if not bytes(data[:5]) == b"%PDF-":
-        raise _problem(415, "This file isn't a PDF, even though its name ends in .pdf.")
+    kind = detect_format(filename, bytes(data))
+    if kind is None:
+        raise _problem(
+            415,
+            "AccessLayer can read PDF, EPUB, MOBI, FictionBook, XPS and plain-text files. "
+            "This file doesn't look like any of those.",
+        )
+    try:
+        pdf_bytes = await run_in_threadpool(to_pdf, bytes(data), kind)
+    except PermanentError as exc:
+        raise _problem(422, str(exc)) from exc
 
     document = Document(
         id=new_id("doc"),
@@ -157,7 +180,9 @@ async def upload_document(
         ai_enabled=use_ai and settings.ai_enabled,
         status=JobState.QUEUED,
     )
-    storage.put(original_key(document.id), bytes(data))
+    storage.put(original_key(document.id), pdf_bytes)
+    if kind != "pdf":
+        storage.put(source_key(document.id, kind), bytes(data))
     session.add(document)
     session.flush()
     job = queue.enqueue(session, document.id)
@@ -240,6 +265,63 @@ def get_page_image(
     )
 
 
+_FIGURE_TYPES = {
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+_NODE_ID = re.compile(r"^n\d{1,7}$")
+
+
+@router.get("/documents/{document_id}/figures/{node_id}")
+def get_figure(
+    document_id: str, node_id: str, session: SessionDep, storage: StorageDep
+) -> Response:
+    """The figure itself: SVG for drawings, the original file for pictures.
+
+    Falls back to a rendered image only when the figure cannot be cut out.
+    Exports are cached next to the document and deleted with it.
+    """
+    document = _get_document(session, document_id)
+    if not _NODE_ID.match(node_id):
+        raise _problem(404, "We couldn't find that figure.")
+    headers = {
+        "Cache-Control": "private, max-age=86400",
+        # SVG is a document format: never let one run scripts or load anything.
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        "X-Content-Type-Options": "nosniff",
+    }
+    for ext, media in _FIGURE_TYPES.items():
+        key = figure_key(document.id, node_id, ext)
+        if storage.exists(key):
+            return Response(storage.get(key), media_type=media, headers=headers)
+
+    if not storage.exists(semantic_key(document.id)):
+        raise _problem(409, "This document is not ready yet.")
+    ir = SemanticDocument.model_validate_json(storage.get(semantic_key(document.id)))
+    node = next((n for n in ir.nodes if n.id == node_id and n.type == "figure"), None)
+    if node is None or not node.region_detected or not node.source:
+        raise _problem(404, "We couldn't find that figure.")
+    source = node.source[0]
+    bbox = (source.bbox.x0, source.bbox.y0, source.bbox.x1, source.bbox.y1)
+
+    pdf = pymupdf.open(stream=storage.get(original_key(document.id)), filetype="pdf")
+    try:
+        exported = export_figure(pdf, source.page, bbox)
+        if exported is None:
+            clip = pymupdf.Rect(bbox) & pdf[source.page - 1].rect
+            scale = min(3.0, (MAX_RENDER_PIXELS / max(clip.width * clip.height, 1)) ** 0.5)
+            png = pdf[source.page - 1].get_pixmap(clip=clip, matrix=pymupdf.Matrix(scale, scale))
+            exported = ExportedFigure(png.tobytes("png"), "image/png")
+    finally:
+        pdf.close()
+
+    ext = next(e for e, m in _FIGURE_TYPES.items() if m == exported.media_type)
+    storage.put(figure_key(document.id, node_id, ext), exported.data)
+    return Response(exported.data, media_type=exported.media_type, headers=headers)
+
+
 @router.post("/documents/{document_id}/feedback", status_code=201)
 def post_feedback(
     document_id: str, body: FeedbackIn, session: SessionDep, storage: StorageDep
@@ -283,9 +365,9 @@ def retry_document(document_id: str, session: SessionDep) -> DocumentDetail:
 
 @router.delete("/documents/{document_id}", status_code=204)
 def delete_document(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
-    """Delete the PDF, the IR, jobs, AI predictions and feedback. Nothing is kept."""
+    """Delete the PDF, the IR, jobs, AI predictions, notes and feedback. Nothing is kept."""
     document = _get_document(session, document_id)
-    for model in (Feedback, Prediction, Job):
+    for model in (Annotation, Feedback, Prediction, Job):
         session.execute(delete(model).where(model.document_id == document.id))
     session.delete(document)
     session.flush()

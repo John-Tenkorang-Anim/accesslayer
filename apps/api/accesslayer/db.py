@@ -216,3 +216,27 @@ def session_scope() -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+class Annotation(Base):
+    """A reader's highlight and/or note on a passage.
+
+    Anchored to an IR node plus character offsets into that node's text, with
+    the quoted text kept as well, so an annotation can be re-anchored (or shown
+    as "text changed") if the document is converted again.
+    """
+
+    __tablename__ = "annotations"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    node_id: Mapped[str] = mapped_column(String(40))
+    start: Mapped[int] = mapped_column(Integer)
+    end: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[str] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(String(20), default="yellow")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from accesslayer import __version__
 from accesslayer.api.routes import router
+from accesslayer.api.study import router as study_router
 from accesslayer.config import get_settings
 from accesslayer.db import init_db
 from accesslayer.logging_setup import configure_logging
@@ -44,7 +45,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
 
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(router)
+    app.include_router(study_router)
     return app
 
 

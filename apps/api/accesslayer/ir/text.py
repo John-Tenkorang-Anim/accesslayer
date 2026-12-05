@@ -1,0 +1,84 @@
+"""Plain-text views of a Semantic IR document.
+
+Used to give a model the words of the paper, the way a reader would meet them:
+headings, paragraphs, lists, figure and table captions, in reading order.
+Page markers and notices are left out; they are about the PDF, not the paper.
+"""
+
+from __future__ import annotations
+
+from accesslayer.ir.schema import (
+    Equation,
+    Figure,
+    Footnote,
+    Heading,
+    ListBlock,
+    Node,
+    Paragraph,
+    SemanticDocument,
+    Table,
+)
+
+DOCUMENT_TEXT_LIMIT = 120_000
+"""Characters of paper text sent with a question (roughly 30k tokens)."""
+CONTEXT_LIMIT = 6_000
+
+
+def node_text(node: Node) -> str:
+    """The words a reader sees for one node."""
+    match node:
+        case Heading():
+            return node.text
+        case Paragraph() | Footnote():
+            return node.text
+        case ListBlock():
+            return "\n".join(node.items)
+        case Figure():
+            parts = [node.caption or f"Figure {node.number or ''}".strip()]
+            if node.description:
+                parts.append(f"(AI description: {node.description.text})")
+            return " ".join(parts)
+        case Table():
+            rows = [" | ".join(row) for row in [node.header, *node.rows] if row]
+            return "\n".join([node.caption or "Table", *rows])
+        case Equation():
+            return f"Equation {node.number or ''}: {node.text}".strip()
+    return ""
+
+
+def _render(node: Node) -> str:
+    if isinstance(node, Heading):
+        return f"\n{'#' * node.level} {node.text}"
+    return node_text(node)
+
+
+def document_text(doc: SemanticDocument, limit: int = DOCUMENT_TEXT_LIMIT) -> str:
+    """The whole paper as plain text, cut at ``limit`` characters if it is very long."""
+    parts = [f"# {doc.title}"]
+    size = len(parts[0])
+    for node in doc.nodes:
+        text = _render(node)
+        if not text:
+            continue
+        if size + len(text) > limit:
+            parts.append("[The rest of the paper is not included because it is very long.]")
+            break
+        parts.append(text)
+        size += len(text) + 1
+    return "\n".join(parts).strip()
+
+
+def section_context(doc: SemanticDocument, node_id: str, limit: int = CONTEXT_LIMIT) -> str:
+    """The section around a node: from the heading before it to the next heading."""
+    nodes = [n for n in doc.nodes if _render(n)]
+    index = next((i for i, n in enumerate(nodes) if n.id == node_id), None)
+    if index is None:
+        return ""
+    start = index
+    while start > 0 and not isinstance(nodes[start], Heading):
+        start -= 1
+    end = index + 1
+    while end < len(nodes) and not isinstance(nodes[end], Heading):
+        end += 1
+    text = "\n".join(_render(n) for n in nodes[start:end]).strip()
+    return text[:limit]

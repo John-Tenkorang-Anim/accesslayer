@@ -24,8 +24,12 @@ from sqlalchemy import select
 
 from accesslayer.ai import prompts
 from accesslayer.ai.types import (
+    Answer,
+    AskRequest,
     EquationExplanation,
     EquationRequest,
+    ExplainRequest,
+    Explanation,
     FigureDescription,
     FigureRequest,
     ModelCall,
@@ -44,6 +48,17 @@ class ModelProvider(Protocol):
 
     def describe_figure(self, req: FigureRequest) -> ModelCall[FigureDescription]: ...
     def explain_equation(self, req: EquationRequest) -> ModelCall[EquationExplanation]: ...
+    def explain(self, req: ExplainRequest) -> ModelCall[Explanation]: ...
+    def ask(self, req: AskRequest) -> ModelCall[Answer]: ...
+
+
+class StudyResult(BaseModel):
+    """An explanation or answer for the reader, with where it came from."""
+
+    output: dict
+    model: str
+    prompt_version: str
+    prediction_id: str
 
 
 class EquationResult(BaseModel):
@@ -126,9 +141,80 @@ class ModelGateway:
             symbols=[SymbolDefinition(symbol=s.symbol, meaning=s.meaning) for s in output.symbols],
         )
 
+    # --- Study assistant (requested by a reader, one call at a time) -------------
+
+    def explain(
+        self, *, document_id: str, node_id: str | None, req: ExplainRequest
+    ) -> StudyResult | None:
+        key = _hash(
+            "explain",
+            self.provider.name,
+            self.provider.model,
+            prompts.EXPLAIN_PROMPT_VERSION,
+            json.dumps([req.level, req.kind, req.passage, req.context], ensure_ascii=False),
+        )
+        result = self._run(
+            task="explain",
+            prompt_version=prompts.EXPLAIN_PROMPT_VERSION,
+            document_id=document_id,
+            node_id=node_id or "document",
+            input_hash=key,
+            call=lambda: self.provider.explain(req),
+            output_type=Explanation,
+        )
+        return self._study_result(result, prompts.EXPLAIN_PROMPT_VERSION)
+
+    def ask(self, *, document_id: str, req: AskRequest) -> StudyResult | None:
+        # Answers depend on the conversation so far and on live web results,
+        # so they are recorded but never served from the cache.
+        key = _hash(
+            "ask",
+            self.provider.name,
+            self.provider.model,
+            prompts.ASK_PROMPT_VERSION,
+            json.dumps(
+                [req.level, req.question, req.focus, [t.text for t in req.history]],
+                ensure_ascii=False,
+            ),
+        )
+        result = self._run(
+            task="ask",
+            prompt_version=prompts.ASK_PROMPT_VERSION,
+            document_id=document_id,
+            node_id="document",
+            input_hash=key,
+            call=lambda: self.provider.ask(req),
+            output_type=Answer,
+            use_cache=False,
+        )
+        return self._study_result(result, prompts.ASK_PROMPT_VERSION)
+
+    @staticmethod
+    def _study_result(result, prompt_version: str) -> StudyResult | None:
+        if result is None:
+            return None
+        output, prediction_id, model = result
+        return StudyResult(
+            output=output.model_dump(),
+            model=model,
+            prompt_version=prompt_version,
+            prediction_id=prediction_id,
+        )
+
     # --- Cache + registry ------------------------------------------------------
 
-    def _run(self, *, task, prompt_version, document_id, node_id, input_hash, call, output_type):
+    def _run(
+        self,
+        *,
+        task,
+        prompt_version,
+        document_id,
+        node_id,
+        input_hash,
+        call,
+        output_type,
+        use_cache=True,
+    ):
         record = {
             "document_id": document_id,
             "node_id": node_id,
@@ -138,7 +224,7 @@ class ModelGateway:
             "input_hash": input_hash,
         }
 
-        cached = _find_cached(input_hash)
+        cached = _find_cached(input_hash) if use_cache else None
         if cached is not None:
             prediction_id = _record(
                 **record,

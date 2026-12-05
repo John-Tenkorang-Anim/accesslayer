@@ -1,0 +1,184 @@
+"""Study tools: annotations, explain, ask, and native figure export."""
+
+import pytest
+from fastapi.testclient import TestClient
+from pdf_factory import journal_article, two_column_paper
+
+from accesslayer.ai.gateway import ModelGateway
+from accesslayer.ai.types import Answer, Explanation, ModelCall, Source, Term
+from accesslayer.api.app import create_app
+from accesslayer.api.study import get_gateway
+from accesslayer.db import Annotation, Prediction, session_scope
+from accesslayer.jobs.worker import Worker
+
+
+class StudyProvider:
+    name = "fake"
+    model = "fake-model-1"
+
+    def __init__(self):
+        self.explain_requests = []
+        self.ask_requests = []
+
+    def explain(self, req):
+        self.explain_requests.append(req)
+        return ModelCall(
+            output=Explanation(
+                explanation=f"Simple version for {req.level}.",
+                key_terms=[Term(term="exposure", meaning="seeing something")],
+            ),
+            model=self.model,
+            latency_ms=5.0,
+        )
+
+    def ask(self, req):
+        self.ask_requests.append(req)
+        return ModelCall(
+            output=Answer(
+                text="The paper says most exposure came from a few sources.",
+                sources=[Source(title="Background", url="https://example.org/a")]
+                if req.web_search
+                else [],
+            ),
+            model=self.model,
+            latency_ms=5.0,
+        )
+
+
+@pytest.fixture
+def provider():
+    return StudyProvider()
+
+
+@pytest.fixture
+def client(provider):
+    app = create_app()
+    app.dependency_overrides[get_gateway] = lambda: ModelGateway(provider)
+    with TestClient(app) as c:
+        yield c
+
+
+def ready_document(client, data=None):
+    files = {"file": ("paper.pdf", data or two_column_paper(), "application/pdf")}
+    doc_id = client.post("/documents", files=files).json()["id"]
+    assert Worker().run_once()
+    ir = client.get(f"/documents/{doc_id}/semantic").json()
+    return doc_id, ir
+
+
+def first_paragraph(ir):
+    return next(n for n in ir["nodes"] if n["type"] == "paragraph" and len(n["text"]) > 40)
+
+
+def test_annotation_lifecycle_and_delete_with_document(client):
+    doc_id, ir = ready_document(client)
+    para = first_paragraph(ir)
+    word = para["text"].split()[1]
+    start = para["text"].index(word)
+
+    created = client.post(
+        f"/documents/{doc_id}/annotations",
+        json={"node_id": para["id"], "start": start, "end": start + len(word), "quote": "x"},
+    )
+    assert created.status_code == 201
+    ann = created.json()
+    assert ann["quote"] == word  # taken from the document, not from the client
+    assert ann["color"] == "yellow" and ann["note"] is None
+
+    patched = client.patch(
+        f"/documents/{doc_id}/annotations/{ann['id']}", json={"note": "  Look this up  "}
+    ).json()
+    assert patched["note"] == "Look this up"
+    listed = client.get(f"/documents/{doc_id}/annotations").json()
+    assert [a["id"] for a in listed] == [ann["id"]]
+
+    bad = client.post(
+        f"/documents/{doc_id}/annotations",
+        json={"node_id": para["id"], "start": 0, "end": 10_000, "quote": ""},
+    )
+    assert bad.status_code == 422
+
+    assert client.delete(f"/documents/{doc_id}").status_code == 204
+    with session_scope() as session:
+        assert session.query(Annotation).count() == 0
+
+
+def test_explain_passage_selection_and_summary(client, provider):
+    doc_id, ir = ready_document(client)
+    para = first_paragraph(ir)
+
+    r = client.post(f"/documents/{doc_id}/explain", json={"node_id": para["id"], "level": "grade1"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["output"]["explanation"] == "Simple version for grade1."
+    assert body["model"] == "fake-model-1" and body["prompt_version"] == "explain-v1"
+    assert provider.explain_requests[-1].passage == para["text"]
+    assert provider.explain_requests[-1].context  # section around the passage
+
+    # The same request again is served from the cache.
+    client.post(f"/documents/{doc_id}/explain", json={"node_id": para["id"], "level": "grade1"})
+    assert len(provider.explain_requests) == 1
+
+    quote = para["text"][:30]
+    client.post(f"/documents/{doc_id}/explain", json={"node_id": para["id"], "quote": quote})
+    assert provider.explain_requests[-1].passage == quote.strip()
+    wrong = client.post(
+        f"/documents/{doc_id}/explain", json={"node_id": para["id"], "quote": "not in it"}
+    )
+    assert wrong.status_code == 422
+
+    summary = client.post(f"/documents/{doc_id}/explain", json={"level": "grade5"})
+    assert summary.status_code == 200
+    assert provider.explain_requests[-1].kind == "summary"
+    assert ir["title"] in provider.explain_requests[-1].passage
+
+
+def test_ask_with_history_focus_and_web_search(client, provider):
+    doc_id, ir = ready_document(client)
+    para = first_paragraph(ir)
+    r = client.post(
+        f"/documents/{doc_id}/ask",
+        json={
+            "question": "What does this mean?",
+            "node_id": para["id"],
+            "web_search": True,
+            "history": [
+                {"role": "user", "text": "Hi"},
+                {"role": "assistant", "text": "Hello"},
+            ],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["output"]["sources"][0]["url"] == "https://example.org/a"
+    req = provider.ask_requests[-1]
+    assert req.focus == para["text"] and req.web_search and len(req.history) == 2
+    assert ir["title"] in req.document_text
+
+    # Asking is never cached: the same question asks the model again.
+    client.post(f"/documents/{doc_id}/ask", json={"question": "What does this mean?"})
+    assert len(provider.ask_requests) == 2
+    with session_scope() as session:
+        assert session.query(Prediction).filter_by(task="ask").count() == 2
+
+
+def test_ai_off_gives_a_clear_message():
+    app = create_app()
+    app.dependency_overrides[get_gateway] = lambda: None
+    with TestClient(app) as client:
+        doc_id, _ = ready_document(client)
+        r = client.post(f"/documents/{doc_id}/explain", json={})
+        assert r.status_code == 503
+        assert "turned off" in r.json()["detail"]
+
+
+def test_figure_is_served_as_svg_not_a_screenshot(client):
+    doc_id, ir = ready_document(client, journal_article())
+    fig = next(n for n in ir["nodes"] if n["type"] == "figure")
+    r = client.get(f"/documents/{doc_id}/figures/{fig['id']}")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert b"<text" in r.content
+    # Second request comes from the stored export.
+    assert client.get(f"/documents/{doc_id}/figures/{fig['id']}").content == r.content
+    assert client.get(f"/documents/{doc_id}/figures/../x").status_code == 404
