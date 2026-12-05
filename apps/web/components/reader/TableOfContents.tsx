@@ -6,6 +6,7 @@
 import type { HeadingNode, IRNode, SemanticDocument } from "@/lib/ir";
 
 import { CollapseOnSmallScreens } from "./CollapseOnSmallScreens";
+import { HideContentsButton } from "./ContentsToggle";
 import { blockName } from "./labels";
 
 type TreeItem = { heading: HeadingNode; children: TreeItem[] };
@@ -62,7 +63,10 @@ export function TableOfContents({ ir }: { ir: SemanticDocument }) {
   const headings = ir.nodes.filter((n): n is HeadingNode => n.type === "heading");
   return (
     <nav className="toc" aria-labelledby="contents-heading" id="contents">
-      <h2 id="contents-heading">Contents</h2>
+      <div className="toc-header">
+        <h2 id="contents-heading">Contents</h2>
+        <HideContentsButton />
+      </div>
       {headings.length > 0 ? (
         <CollapseOnSmallScreens summary={`Sections (${headings.length})`}>
           <Tree items={buildTree(headings)} />

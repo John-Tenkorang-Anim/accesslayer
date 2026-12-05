@@ -20,6 +20,7 @@ import { ExplainButton } from "./BlockActions";
 import { NodeView } from "./NodeView";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { StudyProvider } from "./StudyContext";
+import { ShowContentsButton } from "./ContentsToggle";
 import { StudyDock, StudyPanel } from "./StudyPanel";
 import { TableOfContents } from "./TableOfContents";
 
@@ -50,6 +51,7 @@ export function Reader({
     >
       <div className="reader">
         <TableOfContents ir={ir} />
+        <ShowContentsButton />
 
         <main id="main" className="document" tabIndex={-1}>
           <article lang={ir.language} aria-labelledby="document-title">

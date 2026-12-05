@@ -141,6 +141,28 @@ test("reading settings apply immediately, persist, and return focus", async ({ p
   await expectNoAxeViolations(page); // high contrast at 200% text must still pass
 });
 
+test("contents sidebar can be hidden to give the text the whole window", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await uploadAndOpen(page);
+  const contents = page.getByRole("navigation", { name: "Contents" });
+  const text = page.locator("main#main");
+  const before = (await text.boundingBox())!.width;
+
+  await page.getByRole("button", { name: "Hide contents" }).click();
+  await expect(contents).toBeHidden();
+  const show = page.getByRole("button", { name: "Contents", exact: true });
+  await expect(show).toBeFocused(); // focus is not lost
+  expect((await text.boundingBox())!.width).toBeGreaterThan(before + 150);
+  await page.screenshot({ path: "test-results/contents-hidden.png" });
+  await expectNoAxeViolations(page);
+
+  await page.reload(); // remembered, and applied before paint
+  await expect(contents).toBeHidden();
+  await show.click();
+  await expect(contents).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide contents" })).toBeFocused();
+});
+
 test("reader works with JavaScript disabled", async ({ browser, page }) => {
   const url = await uploadAndOpen(page);
   const context = await browser.newContext({ javaScriptEnabled: false });

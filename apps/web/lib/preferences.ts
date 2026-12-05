@@ -72,6 +72,16 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "medium",
   },
   {
+    key: "contents",
+    label: "Contents sidebar",
+    hint: "Hide it to give the whole window to the text.",
+    options: [
+      { value: "show", label: "Show" },
+      { value: "hide", label: "Hide" },
+    ],
+    defaultValue: "show",
+  },
+  {
     key: "tables",
     label: "Show tables as",
     options: [
