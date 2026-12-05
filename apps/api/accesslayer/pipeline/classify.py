@@ -17,6 +17,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Literal
 
+from accesslayer.pipeline.display_math import prose_words as _prose_words
 from accesslayer.pipeline.math_speech import math_density
 from accesslayer.pipeline.primitives import PageContent, TextBlock, join_lines
 
@@ -190,6 +191,10 @@ def _equation(block: TextBlock, text: str, page, stats) -> Classified | None:
     if match:
         number = match["num"]
         text = text[: match.start()].strip()
+    if sum(len(_prose_words(line)) for line in block.lines) >= 3:
+        return None  # a sentence with some math in it: a paragraph
+    if re.match(r"(where|with|and|such that|for|then|so|since|i\.e\.)\s", text) and not number:
+        return None  # "where N = ...": the rest of a sentence, set in the text
     long_words = sum(1 for w in re.findall(r"[A-Za-z]{4,}", text))
     looks_like_math = block.math_font_ratio >= 0.35 or (
         math_density(text) >= 0.12 and _RELATION.search(text) is not None

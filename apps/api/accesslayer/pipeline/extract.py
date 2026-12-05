@@ -91,7 +91,9 @@ def extract_page(
 
     data = page.get_text("dict", flags=_TEXT_FLAGS, textpage=textpage, sort=False)
     text_blocks = [b for b in data.get("blocks", []) if b.get("type") == 0]
-    _join_split_rows(text_blocks)
+    _name_extension_glyphs(page, text_blocks)
+    _join_split_rows(text_blocks, page.rect.width)
+    _absorb_inline_pieces(text_blocks)
     for block in text_blocks:
         if block.get("lines"):
             content.blocks.extend(_split_block(_lines_of(block), number, origin))
@@ -203,7 +205,148 @@ def _lines_of(block: dict) -> list[Line]:
     return lines
 
 
-def _join_split_rows(blocks: list[dict]) -> None:
+_TALL_FONT = re.compile(r"CMEX|Extension|-Ex\b|txex|pxex", re.I)
+
+
+def _band(raw: dict) -> Rect:
+    """Where a PDF line's text sits: from its baseline and size, not its box.
+
+    A big sum or bracket (TeX's extension font) has a box far taller than the
+    text, which would make the line seem to overlap the next one. The band
+    uses the line's main text instead, so rows are matched by baseline.
+    """
+    spans = [s for s in raw.get("spans", []) if s.get("text", "").strip()]
+    texty = [s for s in spans if not _TALL_FONT.search(s.get("font", ""))]
+    if not texty:
+        return Rect.from_any(raw["bbox"])
+    # The line's full-size text sets the band, never a small script ("model" in d_model).
+    top = max(s.get("size", 0) for s in texty)
+    full = [s for s in texty if s.get("size", 0) >= 0.9 * top]
+    main = max(full, key=lambda s: len(s["text"].strip()))
+    size = main.get("size", 10.0) or 10.0
+    base = main["origin"][1]
+    box = Rect.from_any(raw["bbox"])
+    return Rect(box.x0, base - 0.75 * size, box.x1, base + 0.25 * size)
+
+
+def _name_extension_glyphs(page: pymupdf.Page, blocks: list[dict]) -> None:
+    """Give TeX's big operators in running text their character ("∑", not "�").
+
+    The PDF has no Unicode for glyphs of TeX's extension font; their names,
+    read from the embedded font, say what they are.
+    """
+    spans = [
+        s
+        for b in blocks
+        for line in b.get("lines", [])
+        for s in line.get("spans", [])
+        if "\ufffd" in s.get("text", "") and "CMEX" in s.get("font", "").upper()
+    ]
+    if not spans:
+        return
+    from accesslayer.pipeline.display_math import resolve_extension_glyphs
+
+    glyphs = resolve_extension_glyphs(page)
+    for span in spans:
+        x0, y0, x1, y1 = span["bbox"]
+        here = sorted(
+            (x, ch)
+            for font, x, y, ch in glyphs
+            if font == span["font"] and x0 - 0.5 <= x <= x1 + 0.5 and y0 - 0.5 <= y <= y1 + 0.5
+        )
+        chars = iter(ch for _, ch in here)
+        span["text"] = "".join(next(chars, "") if c == "\ufffd" else c for c in span["text"])
+
+
+_SPACING_ACCENTS = {
+    "¯": "\u0304",
+    "˜": "\u0303",
+    "ˆ": "\u0302",
+    "˙": "\u0307",
+    "¨": "\u0308",
+    "ˇ": "\u030c",
+    "˘": "\u0306",
+    "´": "\u0301",
+    "`": "\u0300",
+}
+
+
+def _place_accents(spans: list[dict]) -> list[dict]:
+    """Put an accent set over a letter onto that letter ("¯v" -> "v̄").
+
+    TeX sets the accent as its own glyph above the letter; read in order it
+    would come out beside it. The letter is the one under the accent's centre.
+    """
+    accents = [s for s in spans if s.get("text", "").strip() in _SPACING_ACCENTS]
+    if not accents:
+        return spans
+    out = [s for s in spans if s not in accents]
+    for accent in accents:
+        ax = (accent["bbox"][0] + accent["bbox"][2]) / 2
+        for span in out:
+            text = span.get("text", "")
+            x0, _, x1, _ = span["bbox"]
+            if text and x0 - 1 <= ax <= x1 + 1 and span["bbox"][3] >= accent["bbox"][3] - 1:
+                k = min(len(text) - 1, max(0, int((ax - x0) / max(x1 - x0, 0.1) * len(text))))
+                mark = _SPACING_ACCENTS[accent["text"].strip()]
+                span = dict(span)
+                span["text"] = text[: k + 1] + mark + text[k + 1 :]
+                out = [
+                    span if (o["bbox"] == span["bbox"] and o.get("font") == span.get("font")) else o
+                    for o in out
+                ]
+                break
+    return out
+
+
+def _absorb_inline_pieces(blocks: list[dict]) -> None:
+    """Put stray pieces of inline math back into their line of text.
+
+    An inline fraction, root or sum ("α/√t", "∑ᵢ") puts small pieces just
+    above or below the line, and the PDF often stores each as its own block.
+    A piece with no words, sitting within the horizontal extent of a line of
+    prose and within about half a line of it, belongs to that line: its spans
+    join the line, in left-to-right order. Lines of displayed math are never
+    targets; their pieces are handled with the equation.
+    """
+    prose = []
+    for block in blocks:
+        for line in block.get("lines", []):
+            text = "".join(s.get("text", "") for s in line.get("spans", []))
+            if len(re.findall(r"[A-Za-z]{3,}", text)) >= 2:
+                prose.append((block, line, _band(line)))
+    if not prose:
+        return
+    for block in blocks:
+        lines = block.get("lines", [])
+        text = "".join(s.get("text", "") for line in lines for s in line.get("spans", []))
+        visible = re.sub(r"\s", "", text)
+        if not lines or len(lines) > 2 or not 0 < len(visible) <= 8:
+            continue
+        if re.search(r"[A-Za-z]{3,}", text) or re.fullmatch(r"\(?\d+(\.\d+)?[a-z]?\)?", visible):
+            continue  # a word, or a page or equation number: not a piece of math
+        box = Rect.from_any(block["bbox"])
+        cx, cy = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
+        size = max((s.get("size", 10.0) for ln in lines for s in ln["spans"]), default=10.0)
+        best = None
+        for target_block, line, band in prose:
+            if target_block is block or not band.x0 <= cx <= band.x1:
+                continue
+            distance = max(band.y0 - cy, cy - band.y1, 0.0)
+            if distance <= 0.6 * max(size, band.height) and (best is None or distance < best[0]):
+                best = (distance, line)
+        if best is None:
+            continue
+        line = best[1]
+        for piece in lines:
+            line["spans"].extend(piece["spans"])
+        line["spans"].sort(key=lambda s: s["bbox"][0])
+        lb = Rect.from_any(line["bbox"]).union(box)
+        line["bbox"] = (lb.x0, lb.y0, lb.x1, lb.y1)
+        block["lines"] = []
+
+
+def _join_split_rows(blocks: list[dict], page_width: float = 0.0) -> None:
     """Put pieces of one printed line back into one block.
 
     Around inline math ("where z_hi = x_h,b ... follows (6)") the PDF text
@@ -216,7 +359,7 @@ def _join_split_rows(blocks: list[dict]) -> None:
         for line in block.get("lines", []):
             if line.get("spans") and abs(line.get("dir", (1, 0))[1]) < 0.1:
                 size = max(s.get("size", 0) for s in line["spans"])
-                entries.append((bi, line, Rect.from_any(line["bbox"]), size))
+                entries.append((bi, line, _band(line), size))
     parent = list(range(len(entries)))
 
     def find(i: int) -> int:
@@ -232,16 +375,16 @@ def _join_split_rows(blocks: list[dict]) -> None:
             bj, _, b, size_b = entries[j]
             if b.y0 > a.y1:
                 break
-            if bi == bj:
-                continue
             overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
             gap = max(b.x0 - a.x1, a.x0 - b.x1)
             similar = max(size_a, size_b) < 1.8 * min(size_a, size_b)  # not a drop cap
-            if (
-                similar
-                and overlap > 0.5 * min(a.height, b.height)
-                and gap < 0.6 * max(size_a, size_b)
-            ):
+            size = max(size_a, size_b)
+            # Justified lines stretch their spaces ("where   N  =  ∑"), so a wider
+            # gap still joins, unless it is the gutter between two columns.
+            middle = page_width / 2
+            gutter = page_width > 0 and min(a.x1, b.x1) < middle < max(a.x0, b.x0)
+            close = gap < 0.6 * size or (gap < 2.0 * size and not gutter)
+            if similar and overlap > 0.5 * min(a.height, b.height) and close:
                 parent[find(i)] = find(j)
 
     groups: dict[int, list[int]] = {}
@@ -270,22 +413,24 @@ def _rows(raw_lines: list[dict]) -> list[dict]:
     """
     rows: list[dict] = []
     for raw in raw_lines:
-        spans = [s for s in raw.get("spans", []) if s.get("text")]
+        # Microscopic text (hidden data such as LaTeXiT sources) is never read.
+        spans = [s for s in raw.get("spans", []) if s.get("text") and s.get("size", 10) >= 1.0]
         if not spans:
             continue
         rect = Rect.from_any(raw["bbox"])
+        band = _band(raw)
         direction = tuple(round(v, 2) for v in raw.get("dir", (1.0, 0.0)))
         for row in rows:
             main = row["main"]
-            overlap = min(main.y1, rect.y1) - max(main.y0, rect.y0)
-            if row["dir"] == direction and overlap > 0.5 * min(main.height, rect.height):
+            overlap = min(main.y1, band.y1) - max(main.y0, band.y0)
+            if row["dir"] == direction and overlap > 0.5 * min(main.height, band.height):
                 row["spans"].extend(spans)
                 row["rect"] = row["rect"].union(rect)
-                if rect.height > main.height:
-                    row["main"] = rect
+                if band.height > main.height:
+                    row["main"] = band
                 break
         else:
-            rows.append({"spans": spans, "rect": rect, "main": rect, "dir": direction})
+            rows.append({"spans": spans, "rect": rect, "main": band, "dir": direction})
     for row in rows:
         if row["dir"][0] > 0 and abs(row["dir"][1]) < 0.1:
             row["spans"].sort(key=lambda s: s["bbox"][0])
@@ -309,7 +454,7 @@ def _span_runs(spans: list[dict], main_size: float) -> list[tuple[str, str | Non
     runs: list[tuple[str, str | None]] = []
     previous: dict | None = None
     last = ""
-    for span in spans:
+    for span in _place_accents(spans):
         text = span.get("text", "")
         if not text:
             continue
@@ -317,6 +462,8 @@ def _span_runs(spans: list[dict], main_size: float) -> list[tuple[str, str | Non
             gap = span["bbox"][0] - previous["bbox"][2]
             if gap > max(span.get("size", 10), 1) * 0.17:
                 runs.append((" ", None))
+        if "ǫ" in text and re.search(r"CMMI|Math", span.get("font", ""), re.I):
+            text = text.replace("ǫ", "ϵ")  # a converter slip for TeX's \\epsilon
         if "\ufffd" in text and "CMEX" in span.get("font", "").upper():
             # A big bracket or sum with no Unicode name: leave it out of the words.
             text = text.replace("\ufffd", "")

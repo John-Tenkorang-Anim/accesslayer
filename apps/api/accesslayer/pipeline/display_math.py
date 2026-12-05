@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 import pymupdf
@@ -210,6 +211,22 @@ class Frac:
 
 
 @dataclass
+class Accent:
+    base: object
+    mark: str  # "˜", "ˆ", "¯", "˙", "¨", "ˇ", "˘", "→"
+
+
+@dataclass
+class Cases:
+    rows: list[list[Row]]
+
+
+@dataclass
+class Sqrt:
+    body: Row
+
+
+@dataclass
 class Scripts:
     base: object
     sub: Row | None = None
@@ -260,7 +277,9 @@ class DisplayMath:
 
 # --- Finding display equations on a page ---------------------------------------------
 
-_NUMBER_ONLY = re.compile(r"^\(\d{1,3}[a-z]?\)$")
+# "(12)", "(12a)", "(4.1)", "(A.3)": equation numbers in any common style.
+_EQ_NUM = r"\((?:[A-Z]\.)?\d{1,3}(?:\.\d{1,3})?[a-z]?\)"
+_NUMBER_ONLY = re.compile(r"^" + _EQ_NUM + r"$")
 _MATH_SYMBOLS = set("=≠≈≡<>≤≥∝∼→←↔⇒⇔∈∉∋⊂⊃⊆⊇∪∩∀∃+−±∓×·÷√∑∏∫∂∇∞≜≔∧∨¬⊕⊗|‖")
 
 
@@ -280,28 +299,56 @@ def find_display_math(
         for line in block.lines
         if not any(line.rect.overlap_ratio(r) > 0.5 for r in exclude)
     ]
+    names = names or FontNames()
+    glyphs = _page_glyphs(page, names, body_family)
+    # Rows beside a big left brace are cases, whatever words they hold.
+    # The line just left of the brace ("x =") belongs with them.
+    cases: set[int] = set()
+    for brace in _brace_spans(glyphs, body_size):
+        for _, line in lines:
+            middle_y = (line.rect.y0 + line.rect.y1) / 2
+            if _NUMBER_ONLY.match(line.text.strip()) or not brace.y0 <= middle_y <= brace.y1:
+                continue
+            right_of = brace.x1 - 1 <= line.rect.x0 <= brace.x1 + 4 * body_size
+            left_of = 0 <= brace.x0 - line.rect.x1 <= 1.5 * body_size
+            if right_of or left_of:
+                cases.add(id(line))
+    edges = _left_edges(lines)
+    right_edges = _left_edges(lines, side="right")
     math_lines = [
         (block, line)
         for block, line in lines
-        if _is_math_line(line, body_family)
-        and not _shares_row_with_text(line, lines, body_family)
-        and not _ends_a_paragraph(block, line, body_family)
+        if id(line) in cases
+        or (
+            _is_math_line(line, body_family, _set_off(line, edges, right_edges))
+            and not _shares_row_with_text(line, lines, body_family, cases)
+            and not _ends_a_paragraph(block, line, body_family)
+            and not _in_a_text_row(line, lines, edges, body_family, content.width / 2)
+        )
     ]
     number_lines = [(block, line) for block, line in lines if _NUMBER_ONLY.match(line.text.strip())]
     regions = _group_lines(math_lines, number_lines, body_size, content.width, lines)
     if not regions:
         return []
 
-    names = names or FontNames()
-    glyphs = _page_glyphs(page, names, body_family)
     rules = _rules(page)
     found: list[DisplayMath] = []
     used: set[int] = set()
     taken: set[int] = set()
     for rect, members in regions:
         zone = rect.expand(0.8)
+        mine = [line.rect for _, line in members]
+        others = [
+            line.rect
+            for _, line in lines
+            if line.rect.intersection_area(zone) > 0 and all(line is not m for _, m in members)
+        ]
         inside = [
-            g for g in glyphs if id(g) not in taken and zone.contains_point(g.cx, _glyph_mid(g))
+            g
+            for g in glyphs
+            if id(g) not in taken
+            and zone.contains_point(g.cx, _glyph_mid(g))
+            and not _belongs_to(g, others, mine)
         ]
         taken.update(id(g) for g in inside)
         bars = [r for r in rules if zone.contains_point(*r.center)]
@@ -317,30 +364,89 @@ def find_display_math(
     return found
 
 
+def _brace_spans(glyphs: list[Item], body_size: float) -> list[Rect]:
+    """Tall left braces (built from pieces in TeX's extension font)."""
+    pieces = [g for g in glyphs if g.text == "{" and g.role in ("fence", "fence-ext")]
+    spans: list[Rect] = []
+    for g in sorted(pieces, key=lambda g: g.rect.y0):
+        for i, r in enumerate(spans):
+            if abs((r.x0 + r.x1) / 2 - g.cx) < 0.4 * g.size and g.rect.y0 - r.y1 < 0.5 * g.size:
+                spans[i] = r.union(g.rect)
+                break
+        else:
+            spans.append(g.rect)
+    return [r for r in spans if r.height >= 1.5 * body_size]
+
+
+def _belongs_to(g: Item, others: list[Rect], mine: list[Rect]) -> bool:
+    """True if the glyph is part of a neighbouring line of text, not of this equation."""
+    x, y = g.cx, g.cy
+    if any(r.x0 <= x <= r.x1 and r.y0 <= y <= r.y1 for r in mine):
+        return False
+    return any(r.x0 <= x <= r.x1 and r.y0 + 0.5 <= y <= r.y1 - 0.5 for r in others)
+
+
 def _glyph_mid(item: Item) -> float:
     # Hanging glyphs (big Σ) have their box below the origin; use the box middle.
     return item.cy
 
 
-def _is_math_line(line: Line, body_family: str) -> bool:
+def _is_math_line(line: Line, body_family: str, set_off: bool = False) -> bool:
+    """True if the line is display math.
+
+    ``set_off`` means the line stands apart from the paragraph (indented, and
+    not running to the right margin): then words are allowed when the line
+    starts with math, as in cases ("1,  if k-th attempt of i is assigned").
+    """
     if line.rotated or not line.font_chars:
         return False
     text = line.text.strip()
     if _NUMBER_ONLY.match(text):
         return False
+    if re.fullmatch(r"[\d\s.,−\-–%]+", text) and len(re.findall(r"\d+", text)) >= 3:
+        return False  # "0 200 400 600": tick labels of a chart
+    if re.match(r"\d{1,3}:\s", text):
+        return False  # "29: return x*": a numbered step of an algorithm
     total = sum(line.font_chars.values())
     definite = sum(n for f, n in line.font_chars.items() if MATH_FONT.search(f))
     body = sum(n for f, n in line.font_chars.items() if font_family(f) == body_family)
+    # Raised or lowered letters in the text font are scripts ("T_worst"), and
+    # "tanh" or a leading "where" are part of the math, not running prose.
+    scripts = sum(len(t.strip()) for t, style in line.runs if style in ("sub", "sup"))
+    definite += scripts
+    body -= scripts
+    body -= sum(len(w) for w in re.findall(r"[A-Za-z]+", text) if w in FUNCTION_NAMES)
+    lead = re.match(r"(?:where|with|and|for|if|then|s\.t\.)\s", text)
+    body -= len(lead.group(0)) if lead else 0
     symbols = sum(1 for ch in text if ch in _MATH_SYMBOLS)
     italic_vars = sum(n for f, n in line.font_chars.items() if _ITALIC_FONT.search(f))
     if definite == 0 and not (symbols and italic_vars):
         return False
+    markers = "".join(t for t, st in line.runs if st == "sup")
+    if (
+        symbols == 0
+        and re.fullmatch(r"[\s∗*†‡§¶\d,]+", markers or "x")
+        and definite <= len(markers.strip()) * 2
+    ):
+        return False  # "Łukasz Kaiser∗": a name with a footnote mark
+    algorithm_step = re.match(r"\d{1,3}:\s", text)
+    first_style = next((st for t, st in line.runs if t.strip()), None)
+    footnote = first_style == "sup" or text[:1] in "*∗†‡§¶"
+    algorithm_step = algorithm_step or footnote
+    if set_off and definite + symbols >= 2 and not algorithm_step and not _starts_with_prose(line):
+        return True
     # Several ordinary words outside math fonts: a sentence (a caption, a label).
     plain_words = re.findall(r"[A-Za-z]{3,}", text)
     if len(plain_words) >= 3 and definite < 0.3 * total:
         return False
+    # A displayed formula holds a word or two ("for all", "if", "subject to");
+    # a sentence holds several, whatever its fonts. Count ordinary words only.
+    # A number at the right ("(4.1)") marks a display, which may say "fixed" thrice.
+    numbered_line = re.search(_EQ_NUM + r"\s*$", text) is not None
+    if len(prose_words(line)) >= (6 if numbered_line else 3):
+        return False
     # "(12)" at the end of the line is body type but belongs to the equation.
-    numbered = re.search(r"\(\d{1,3}[a-z]?\)\s*$", text)
+    numbered = re.search(_EQ_NUM + r"\s*$", text)
     body -= 4 if numbered else 0
     words = re.findall(r"[A-Za-z]{3,}", text)
     if body_family == "TEX-TEXT":
@@ -349,13 +455,17 @@ def _is_math_line(line: Line, body_family: str) -> bool:
     return body <= max(3, 0.25 * total)
 
 
-def _shares_row_with_text(line: Line, lines: list[tuple[TextBlock, Line]], body_family) -> bool:
+def _shares_row_with_text(
+    line: Line, lines: list[tuple[TextBlock, Line]], body_family, cases: set[int] = frozenset()
+) -> bool:
     """True if body text sits on the same row, right next to it: inline math."""
     for _, other in lines:
-        if other is line or _is_math_line(other, body_family):
+        if other is line or id(other) in cases or _is_math_line(other, body_family):
             continue
         if _NUMBER_ONLY.match(other.text.strip()):
             continue
+        if not re.search(r"[A-Za-z]{2,}", other.text):
+            continue  # a lone "1" or "d": part of a fraction or a limit, not words
         overlap = min(line.rect.y1, other.rect.y1) - max(line.rect.y0, other.rect.y0)
         if overlap <= 0.4 * min(line.rect.height, other.rect.height):
             continue
@@ -365,10 +475,78 @@ def _shares_row_with_text(line: Line, lines: list[tuple[TextBlock, Line]], body_
     return False
 
 
+def _left_edges(lines: list[tuple[TextBlock, Line]], side: str = "left") -> list[float]:
+    """x positions where many full lines start (or end): the columns' margins."""
+    widest = max((line.rect.width for _, line in lines), default=0.0)
+    counts: dict[int, int] = {}
+    for _, line in lines:
+        if line.rect.width >= 0.6 * widest or line.rect.width >= 200:
+            key = round(line.rect.x0 if side == "left" else line.rect.x1)
+            counts[key] = counts.get(key, 0) + 1
+    return [float(x) for x, n in counts.items() if n >= 3]
+
+
+def _set_off(line: Line, left: list[float], right: list[float]) -> bool:
+    """Indented from the margin and stopping short of the right one, like a display."""
+    if any(abs(line.rect.x0 - x) <= 1.5 for x in left):
+        return False
+    numbered = re.search(_EQ_NUM + r"\s*$", line.text.strip()) is not None
+    return numbered or not any(abs(line.rect.x1 - x) <= 1.5 for x in right)
+
+
+def _in_a_text_row(line: Line, lines, edges: list[float], body_family: str, middle: float) -> bool:
+    """True if ``line`` sits in a row of running text, so its math is inline.
+
+    Displayed equations are centred or indented; a row that starts at the
+    column's left margin with an ordinary word ("where N = ...", "Then ...")
+    is a line of a paragraph, whatever the math in it. This holds for any
+    typesetting system, so it does not depend on fonts.
+    """
+    row = [line]
+    for _, other in lines:
+        if other is line or not _same_side(line.rect, other.rect, middle):
+            continue
+        overlap = min(line.rect.y1, other.rect.y1) - max(line.rect.y0, other.rect.y0)
+        if overlap > 0.5 * min(line.rect.height, other.rect.height):
+            row.append(other)
+    first = min(row, key=lambda ln: ln.rect.x0)
+    at_margin = any(abs(first.rect.x0 - x) <= 1.5 for x in edges)
+    return at_margin and _starts_with_prose(first)
+
+
+def prose_words(line: Line) -> list[str]:
+    """Ordinary words of plain text: not math variables, scripts or function names."""
+    if line.runs:
+        text = " ".join(t if style is None else " " for t, style in line.runs)
+    else:
+        text = line.text
+    words = re.findall(r"(?<![A-Za-z\\])(?:[A-Za-z][a-z]+|[A-Z]{4,})(?![A-Za-z(])", text)
+    return [w for w in words if w not in FUNCTION_NAMES and w.lower() not in _CONNECTIVES]
+
+
+def _starts_with_prose(line: Line) -> bool:
+    """'of the ...', 'Let s =', 'where N': an ordinary word, then a space.
+
+    The word must be plain text: "E" with a small "edge" below it is a
+    variable, not the word "Eedge".
+    """
+    text = line.text.strip()
+    if line.runs:
+        # The plain text before the first styled run (a variable, a script).
+        plain = []
+        for t, style in line.runs:
+            if style is not None:
+                break
+            plain.append(t)
+        text = "".join(plain).lstrip()
+    word = re.match(r"([A-Za-z][a-z]+)(\s+\S|\s*$)", text)
+    return bool(word) and word.group(1) not in FUNCTION_NAMES
+
+
 def _ends_a_paragraph(block: TextBlock, line: Line, body_family: str) -> bool:
     """'A_i is' finishing a sentence: has body words and starts flush with the text."""
     body = sum(n for f, n in line.font_chars.items() if font_family(f) == body_family)
-    if body == 0 or re.search(r"\(\d{1,3}[a-z]?\)\s*$", line.text):
+    if body == 0 or re.search(_EQ_NUM + r"\s*$", line.text):
         return False
     return any(
         other is not line
@@ -415,13 +593,24 @@ def _group_lines(math_lines, number_lines, body_size: float, page_width: float, 
     for block, line in number_lines:
         for i, (rect, members) in enumerate(regions):
             overlap = min(rect.y1, line.rect.y1) - max(rect.y0, line.rect.y0)
+            # Measure against the formula itself, not numbers already attached.
+            content_x1 = max(
+                (m.rect.x1 for _, m in members if not _NUMBER_ONLY.match(m.text.strip())),
+                default=rect.x1,
+            )
             between = any(
                 other is not line
-                and rect.x1 < other.rect.x0 < line.rect.x0
+                and content_x1 < other.rect.x0 < line.rect.x0
                 and min(other.rect.y1, line.rect.y1) - max(other.rect.y0, line.rect.y0) > 0
                 for _, other in all_lines
             )
-            if overlap > 0.3 * line.rect.height and line.rect.x0 >= rect.x1 - 1 and not between:
+            if overlap > 0.3 * line.rect.height and line.rect.x0 >= content_x1 - 1 and not between:
+                regions[i] = (rect.union(line.rect), [*members, (block, line)])
+                break
+            # Too wide for its number: TeX sets it below, at the right margin.
+            below = -0.6 * line.rect.height <= line.rect.y0 - rect.y1 < 0.8 * body_size
+            below = below and line.rect.y1 > rect.y1
+            if below and line.rect.x1 >= content_x1 - 2 and _same_side(rect, line.rect, middle):
                 regions[i] = (rect.union(line.rect), [*members, (block, line)])
                 break
     return regions
@@ -486,6 +675,15 @@ def _rules(page: pymupdf.Page) -> list[Rect]:
         r = Rect.from_any(d["rect"])
         if r.height <= 1.5 and r.width >= 3:
             rules.append(r)
+    # Some TeX converters paint rules as tiny one-bit images instead of lines.
+    try:
+        images = page.get_image_info()
+    except Exception:
+        images = []
+    for info in images:
+        r = Rect.from_any(info["bbox"])
+        if r.height <= 1.5 and r.width >= 3:
+            rules.append(r)
     return rules
 
 
@@ -497,6 +695,8 @@ def _page_glyphs(page: pymupdf.Page, names: FontNames, body_family: str) -> list
     for span in page.get_texttrace():
         font = span.get("font", "")
         size = float(span.get("size", 10.0))
+        if size < 1.0:
+            continue  # hidden data (e.g. LaTeXiT source stored in a figure)
         dx, dy = span.get("dir", (1, 0))
         if abs(dy) > 0.1 or dx < 0:
             continue
@@ -506,6 +706,9 @@ def _page_glyphs(page: pymupdf.Page, names: FontNames, body_family: str) -> list
             if uc in (32, 160, 9):
                 continue
             item = _glyph(page, names, font, size, uc, gid, origin, bbox, italic, math_font)
+            if item is not None and uc == 0x2D and not math_font:
+                # TeX sets minus in its symbol font; "-" in a text font is a hyphen ("k-th").
+                item.role, item.node = "text", Tok("mtext", "-")
             if item is not None:
                 item.font = font
                 if not math_font and not italic and font_family(font) == body_family:
@@ -521,6 +724,9 @@ def _glyph(page, names, font, size, uc, gid, origin, bbox, italic, math_font) ->
     name = None
     if uc == 0xFFFD or "CMEX" in font.upper() or 0xE000 <= uc <= 0xF8FF:
         name = _SYMBOL_PIECES.get(uc) or names.lookup(page, font, gid)
+    if name and name.startswith(("hatwide", "tildewide", "hatwider", "tildewider")):
+        mark = "ˆ" if name.startswith("hat") else "˜"
+        return Item(Tok("mo", mark), rect, oy, size, "accent", mark)
     if name:
         big = _big_glyph(name, ox, oy, rect, size)
         if big is not None:
@@ -533,8 +739,19 @@ def _glyph(page, names, font, size, uc, gid, origin, bbox, italic, math_font) ->
     elif uc == 0xFFFD:
         return None
 
+    if math_font and ch in _TEX_UNICODE_SLIPS:
+        ch = _TEX_UNICODE_SLIPS[ch]
+    styled = _styled_letter(ch, font)
+    if styled != ch:
+        return Item(
+            node=Tok("mi", styled), rect=rect, base=oy, size=size, role="letter", text=styled
+        )
     if ch.isdigit():
         role, node = "digit", Tok("mn", ch)
+    elif ch in _ACCENTS or (ch == "~" and "CMMI" in font.upper()):
+        accent = "→" if ch == "~" and "CMMI" in font.upper() else _ACCENTS.get(ch, ch)
+        role, node = "accent", Tok("mo", accent)
+        ch = accent
     elif ch.isalpha():
         if italic or math_font:
             role, node = "letter", Tok("mi", ch)
@@ -543,6 +760,175 @@ def _glyph(page, names, font, size, uc, gid, origin, bbox, italic, math_font) ->
     else:
         role, node = "sym", Tok("mo", _normal_symbol(ch))
     return Item(node=node, rect=rect, base=oy, size=size, role=role, text=ch)
+
+
+# Math alphabets: TeX selects them by font, Unicode has a code point for each.
+_ALPHABET_STARTS = {
+    "bold": (0x1D400, 0x1D41A),
+    "bold-italic": (0x1D468, 0x1D482),
+    "script": (0x1D49C, 0x1D4B6),
+    "fraktur": (0x1D504, 0x1D51E),
+    "double-struck": (0x1D538, 0x1D552),
+}
+_ALPHABET_HOLES = {
+    "script": dict(zip("BEFHILMRego", "ℬℰℱℋℐℒℳℛℯℊℴ", strict=True)),
+    "fraktur": dict(zip("CHIRZ", "ℭℌℑℜℨ", strict=True)),
+    "double-struck": dict(zip("CHNPQRZ", "ℂℍℕℙℚℝℤ", strict=True)),
+}
+_ALPHABET_FONT = [
+    (re.compile(r"MSBM|BBold|Blackboard|DoubleStruck|bbm|dsrom", re.I), "double-struck"),
+    (re.compile(r"EUF[MB]|Fraktur", re.I), "fraktur"),
+    (re.compile(r"CMB?SY|RSFS|Script|Calligra|EUSM", re.I), "script"),
+    (re.compile(r"CMMIB|BoldItalic.*Math", re.I), "bold-italic"),
+    (re.compile(r"CMBX|CMB10", re.I), "bold"),
+]
+_TEX_ALPHABET = {
+    "bold": r"\mathbf",
+    "bold-italic": r"\boldsymbol",
+    "script": r"\mathcal",
+    "fraktur": r"\mathfrak",
+    "double-struck": r"\mathbb",
+}
+_SPOKEN_ALPHABET = {
+    "bold": "bold",
+    "bold-italic": "bold",
+    "script": "script",
+    "fraktur": "fraktur",
+    "double-struck": "double-struck",
+}
+_FROM_ALPHABET: dict[str, tuple[str, str]] = {}
+
+
+def _styled_letter(ch: str, font: str) -> str:
+    """'E' in TeX's blackboard font -> '𝔼'; 'N' in its symbol font -> '𝒩'."""
+    if not ("A" <= ch <= "Z" or "a" <= ch <= "z"):
+        return ch
+    name = font.split("+", 1)[-1]
+    for pattern, alphabet in _ALPHABET_FONT:
+        if pattern.search(name):
+            if alphabet in ("script", "double-struck") and ch.islower() and "MSBM" in name.upper():
+                return ch  # MSBM's lowercase slots hold symbols, not letters
+            hole = _ALPHABET_HOLES.get(alphabet, {}).get(ch)
+            upper, lower = _ALPHABET_STARTS[alphabet]
+            out = hole or chr((upper + ord(ch) - 65) if ch.isupper() else (lower + ord(ch) - 97))
+            _FROM_ALPHABET[out] = (alphabet, ch)
+            return out
+    return ch
+
+
+# Accent glyphs as TeX's fonts store them -> the accent they draw.
+_ACCENTS = {
+    "˜": "˜",
+    "~": "˜",
+    "ˆ": "ˆ",
+    "^": "ˆ",
+    "¯": "¯",
+    "ˉ": "¯",
+    "˙": "˙",
+    "¨": "¨",
+    "ˇ": "ˇ",
+    "˘": "˘",
+    "´": "´",
+    "`": "`",
+    "⃗": "→",
+    "\u0303": "˜",
+    "\u0302": "ˆ",
+    "\u0304": "¯",
+}
+_ACCENT_TEX = {
+    "˜": "tilde",
+    "ˆ": "hat",
+    "¯": "bar",
+    "˙": "dot",
+    "¨": "ddot",
+    "ˇ": "check",
+    "˘": "breve",
+    "´": "acute",
+    "`": "grave",
+    "→": "vec",
+}
+_ACCENT_WIDE_TEX = {"˜": "widetilde", "ˆ": "widehat", "¯": "overline"}
+_ACCENT_COMBINING = {
+    "˜": "\u0303",
+    "ˆ": "\u0302",
+    "¯": "\u0304",
+    "˙": "\u0307",
+    "¨": "\u0308",
+    "ˇ": "\u030c",
+    "˘": "\u0306",
+    "´": "\u0301",
+    "`": "\u0300",
+    "→": "\u20d7",
+}
+_ACCENT_SPOKEN = {
+    "˜": "tilde",
+    "ˆ": "hat",
+    "¯": "bar",
+    "˙": "dot",
+    "¨": "double dot",
+    "ˇ": "check",
+    "˘": "breve",
+    "´": "acute",
+    "`": "grave",
+    "→": "vector",
+}
+
+
+def _accents(items: list[Item], size: float) -> list[Item]:
+    """An accent glyph over a letter ("Ã", "x̂", "ᾱ") becomes an accented base.
+
+    TeX places the accent as its own glyph, raised and centred over the base.
+    Font boxes are unreliable, so the base is the item whose horizontal span
+    holds the accent's centre and whose baseline is at or below the accent's.
+    A wide accent covers every item under it.
+    """
+    marks = [it for it in items if it.role == "accent"]
+    if not marks:
+        return items
+    out = [it for it in items if it.role != "accent"]
+    for mark in sorted(marks, key=lambda m: m.rect.x0):
+        under = [
+            it
+            for it in out
+            if it.base is not None
+            and mark.base is not None
+            and it.rect.x0 - 0.25 * it.size <= mark.cx <= it.rect.x1 + 0.25 * it.size
+            and -0.15 * it.size <= it.base - mark.base <= 1.2 * it.size
+            and it.role != "frac"
+        ]
+        if not under:
+            continue  # a stray accent: drop it rather than show it beside a letter
+        wide = mark.rect.width > 1.6 * max(u.rect.width for u in under)
+        if wide:
+            covered = [
+                it
+                for it in out
+                if it.base is not None
+                and mark.rect.x0 - 1 <= it.cx <= mark.rect.x1 + 1
+                and abs(it.base - under[0].base) < 0.3 * it.size
+            ]
+            base_items = covered or under[:1]
+        else:
+            base_items = [min(under, key=lambda it: abs(it.cx - mark.cx))]
+        first = base_items[0]
+        node = Accent(
+            base_items[0].node if len(base_items) == 1 else _row(base_items), mark.node.text
+        )
+        acc = Item(
+            node,
+            _bounds(base_items).union(mark.rect),
+            first.base,
+            first.size,
+            first.role,
+            first.text,
+        )
+        used = {id(it) for it in base_items}
+        out = [it for it in out if id(it) not in used] + [acc]
+    return out
+
+
+# Characters some TeX-to-PDF converters write for math glyphs by mistake.
+_TEX_UNICODE_SLIPS = {"ǫ": "ϵ", "ı": "ı"}
 
 
 def _normal_symbol(ch: str) -> str:
@@ -584,6 +970,43 @@ def _big_glyph(name: str, ox: float, oy: float, rect: Rect, size: float) -> Item
     return None
 
 
+def extension_char(name: str) -> str:
+    """The character a TeX extension-font glyph stands for in running text.
+
+    "summationtext" -> "∑", "parenleftbig" -> "(", "radicalbig" -> "√". Middle
+    and bottom pieces of a tall bracket, and wide accents, give "" (one
+    character per bracket; the accent is handled with its letter).
+    """
+    base_name = re.sub(r"(text|display)$", "", name)
+    if base_name in _BIG_OPERATORS:
+        return _BIG_OPERATORS[base_name]
+    match = _FENCE_NAME.match(name)
+    if match:
+        kind, side, piece = match.groups()
+        if piece in ("ex", "mid", "bt"):
+            return ""
+        pair = _FENCES[kind]
+        return pair[1] if side == "right" else pair[0]
+    if name.startswith("radical"):
+        return "√"
+    return ""
+
+
+def resolve_extension_glyphs(page: pymupdf.Page, names: FontNames | None = None) -> list:
+    """(font, x, y, character) for every unnamed extension-font glyph on the page."""
+    names = names or FontNames()
+    out = []
+    for span in page.get_texttrace():
+        font = span.get("font", "")
+        if "CMEX" not in font.upper():
+            continue
+        for uc, gid, origin, _bbox in span["chars"]:
+            if uc == 0xFFFD or 0xE000 <= uc <= 0xF8FF:
+                name = names.lookup(page, font, gid)
+                out.append((font, float(origin[0]), float(origin[1]), extension_char(name or "")))
+    return out
+
+
 # --- Building equations ------------------------------------------------------------------
 
 
@@ -593,8 +1016,20 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
     glyphs = [g for g in glyphs if g.role != "fence-ext"]
     main_size = _main_size(glyphs) or body_size
     items = _merge_tokens(glyphs)
-    items = _fractions(items, bars, main_size)
+    items = _accents(items, main_size)
+    overlines, bars = _root_bars(items, bars, main_size)
+    # Inside out: a fraction under a root, or a root in a denominator, is
+    # always narrower than what holds it.
+    steps = [(bar.width, "frac", bar) for bar in bars] + [
+        (bar.width, "root", (root, bar)) for root, bar in overlines
+    ]
+    for _, kind, what in sorted(steps, key=lambda step: step[0]):
+        if kind == "frac":
+            items = _fractions(items, [what], main_size)
+        else:
+            items = _roots(items, [what], main_size)
     items = _limits(items)
+    items = _cases(items, main_size)
     rows = _split_rows(items, main_size)
     if not rows:
         return []
@@ -602,6 +1037,8 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
     # One equation per number: rows up to and including a numbered row.
     groups: list[tuple[list[tuple[float, list[Item]]], str | None]] = []
     current: list[tuple[float, list[Item]]] = []
+    bases = [base for base, _ in rows]
+    numbers = [(_snap(b, bases, main_size), n) for b, n in numbers]
     for base, row_items in rows:
         current.append((base, row_items))
         number = next((n for b, n in numbers if abs(b - base) < 0.5 * main_size), None)
@@ -633,6 +1070,14 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
             )
         )
     return out
+
+
+def _snap(number_base: float, bases: list[float], size: float) -> float:
+    """A number on its own line below the equation belongs to the row above it."""
+    if any(abs(b - number_base) < 0.5 * size for b in bases):
+        return number_base
+    above = [b for b in bases if b < number_base]
+    return max(above) if above else number_base
 
 
 def _has_content(items: list[Item]) -> bool:
@@ -670,16 +1115,19 @@ def _take_numbers(glyphs: list[Item]) -> tuple[list[Item], list[tuple[float, str
         else:
             rows.append([g])
     removed: set[int] = set()
+    full = max((g.size for g in glyphs), default=10.0)
     for row in rows:
         row.sort(key=lambda g: g.rect.x0)
-        for k in range(3, min(7, len(row)) + 1):
+        if row[-1].size < 0.85 * full:
+            continue  # "(1)" in W^(1): a script, never an equation number
+        for k in range(3, min(9, len(row)) + 1):
             tail = row[-k:]
             text = "".join(g.text for g in tail)
             if not _NUMBER_ONLY.match(text):
                 continue
             before = row[:-k]
             gap = tail[0].rect.x0 - (before[-1].rect.x1 if before else tail[0].rect.x0 - 99)
-            if gap > 0.8 * tail[0].size or not before:
+            if gap > 0.3 * tail[0].size or not before:
                 numbers.append((tail[0].base, text.strip("()")))
                 removed.update(id(g) for g in tail)
             break
@@ -730,6 +1178,17 @@ def _merge_tokens(glyphs: list[Item]) -> list[Item]:
                     prev.role = "word"
                     _extend(prev, g, "mi")
                     continue
+                if (
+                    prev.role in ("letter", "iword")
+                    and g.role == "letter"
+                    and prev.font == g.font
+                    and not MATH_FONT.search(g.font or "")
+                    and gap < 0.12 * g.size
+                ):
+                    # Italic letters of a text font, set tight: possibly a word.
+                    prev.role = "iword"
+                    _extend(prev, g, "mi")
+                    continue
             if (
                 prev.role in ("text", "textrun")
                 and g.role in ("text", "sym", "digit")
@@ -745,7 +1204,14 @@ def _merge_tokens(glyphs: list[Item]) -> list[Item]:
             g.node = Tok("mtext", g.text)
         out.append(g)
 
+    out = _phrases(out)
     for it in out:
+        if it.role == "iword":
+            # Four or more italic letters set tight in a text font: a word.
+            if len(it.text) >= 4:
+                it.role, it.node = "textrun", Tok("mtext", it.text)
+            else:
+                it.role, it.node = "letter", Row([Tok("mi", c) for c in it.text])
         if it.role == "number" and it.text.endswith("."):
             it.text = it.text[:-1]
             it.node = Tok("mn", it.text)
@@ -756,10 +1222,188 @@ def _merge_tokens(glyphs: list[Item]) -> list[Item]:
     return out
 
 
+_CONNECTIVES = {
+    "for",
+    "all",
+    "if",
+    "and",
+    "or",
+    "where",
+    "otherwise",
+    "with",
+    "when",
+    "as",
+    "else",
+    "then",
+    "subject",
+    "to",
+    "s.t.",
+    "such",
+    "that",
+    "is",
+    "are",
+    "of",
+    "in",
+    "on",
+    "at",
+}
+
+
+def _wordlike(it: Item) -> bool:
+    if it.role in ("textrun", "text"):
+        return True
+    if it.role == "iword" and len(it.text) >= 4:
+        return True
+    return it.role in ("word", "roman") and (
+        it.text in _CONNECTIVES or (len(it.text) >= 3 and it.text not in FUNCTION_NAMES)
+    )
+
+
+def _phrases(items: list[Item]) -> list[Item]:
+    """Join words set side by side on the main line into spaced text ("for all")."""
+    out: list[Item] = []
+    for it in sorted(items, key=lambda g: (g.base if g.base is not None else g.rect.y0, g.rect.x0)):
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and prev.base is not None
+            and it.base is not None
+            and abs(prev.base - it.base) < 0.15 * it.size
+            and abs(prev.size - it.size) < 0.5
+            and _wordlike(prev)
+            and _wordlike(it)
+            # "for all" joins; "where" + the variable "head" does not.
+            and (prev.role != "word" or prev.text in _CONNECTIVES)
+            and (it.role != "word" or it.text in _CONNECTIVES)
+            and -0.2 * it.size < it.rect.x0 - prev.rect.x1 < 0.6 * it.size
+        ):
+            space = " " if it.rect.x0 - prev.rect.x1 > 0.12 * it.size else ""
+            prev.text = prev.text + space + it.text
+            prev.role = "textrun"
+            prev.node = Tok("mtext", prev.text)
+            prev.rect = prev.rect.union(it.rect)
+            continue
+        if it.role == "word" and it.text in _CONNECTIVES:
+            it.role, it.node = "textrun", Tok("mtext", it.text)
+        out.append(it)
+    return out
+
+
 def _extend(prev: Item, g: Item, kind: str) -> None:
     prev.text += g.text
     prev.node = Tok(kind, prev.text)
     prev.rect = prev.rect.union(g.rect)
+
+
+def _cases(items: list[Item], size: float) -> list[Item]:
+    """A tall { with rows to its right: cases, each split into value and condition."""
+    braces = [
+        it for it in items if it.role == "fence" and it.text == "{" and it.rect.height >= 1.5 * size
+    ]
+    for brace in braces:
+        inside = [
+            it
+            for it in items
+            if it is not brace
+            and it.rect.x0 >= brace.rect.x1 - 1
+            and brace.rect.y0 <= it.cy <= brace.rect.y1
+        ]
+        rows = _split_rows(inside, size)
+        if len(rows) < 2:
+            continue
+        table: list[list[Row]] = []
+        for base, row_items in rows:
+            ordered = sorted(row_items, key=lambda it: it.rect.x0)
+            gaps = [
+                (ordered[k].rect.x0 - max(o.rect.x1 for o in ordered[:k]), k)
+                for k in range(1, len(ordered))
+            ]
+            widest = max(gaps, default=(0.0, 0))
+            if widest[0] > 0.8 * size:
+                k = widest[1]
+                table.append([_row(ordered[:k], base), _row(ordered[k:], base)])
+            else:
+                table.append([_row(ordered, base)])
+        used = {id(it) for it in inside} | {id(brace)}
+        node = Item(
+            Cases(table),
+            brace.rect.union(_bounds(inside)),
+            (brace.rect.y0 + brace.rect.y1) / 2 + 0.25 * size,
+            size,
+            "cases",
+            "{",
+        )
+        items = [it for it in items if id(it) not in used] + [node]
+    return items
+
+
+def _root_bars(
+    items: list[Item], bars: list[Rect], main_size: float
+) -> tuple[list[tuple[Item, Rect]], list[Rect]]:
+    """Pair each √ with the rule over its radicand; the other rules are fraction bars.
+
+    TeX draws the root's overline as a rule starting at the top right of the
+    √ sign; that rule must not be read as a fraction bar.
+    """
+    pairs: list[tuple[Item, Rect]] = []
+    for root in (it for it in items if it.text == "√"):
+        size = root.size or main_size
+        # Font boxes are unreliable for TeX's √, which hangs below its origin:
+        # its overline starts level with the origin or with the box top.
+        tops = [root.rect.y0] + ([root.base] if root.base is not None else [])
+        over = [
+            bar
+            for bar in bars
+            if abs(bar.x0 - root.rect.x1) < 0.5 * size
+            and min(abs((bar.y0 + bar.y1) / 2 - t) for t in tops) < 0.45 * size
+        ]
+        if not over:
+            continue
+        bar = min(over, key=lambda b: abs(b.x0 - root.rect.x1))
+        pairs.append((root, bar))
+        bars = [b for b in bars if b is not bar]
+    return pairs, bars
+
+
+def _main_base(items: list[Item]) -> float | None:
+    """The baseline of the full-size items (not of a script that happens to come first)."""
+    sized = [it for it in items if it.base is not None]
+    if not sized:
+        return None
+    top = max(it.size for it in sized)
+    bases = sorted(it.base for it in sized if it.size >= 0.85 * top)
+    return bases[len(bases) // 2]
+
+
+def _roots(items: list[Item], pairs: list[tuple[Item, Rect]], main_size: float) -> list[Item]:
+    """Build square roots, innermost first, once fractions inside them exist."""
+    for root, bar in sorted(pairs, key=lambda p: p[1].width):
+        if all(it is not root for it in items):
+            continue
+        size = root.size or main_size
+        y = (bar.y0 + bar.y1) / 2
+        body = [
+            it
+            for it in items
+            if it is not root
+            and bar.x0 - 1 <= it.cx <= bar.x1 + 1
+            and it.rect.y0 >= y - 1
+            and it.rect.y0 < max(root.rect.y1, (root.base or root.rect.y1) + size)
+        ]
+        if not body:
+            continue
+        used = {id(it) for it in body} | {id(root)}
+        base = _main_base(body) or root.base
+        node = Item(
+            Sqrt(_row(body, base)),
+            root.rect.union(bar).union(_bounds(body)),
+            base,
+            max(it.size for it in body),
+            "sqrt",
+            "√",
+        )
+        items = [it for it in items if id(it) not in used] + [node]
+    return items
 
 
 def _fractions(items: list[Item], bars: list[Rect], main_size: float) -> list[Item]:
@@ -1045,12 +1689,29 @@ def _ml(node) -> str:
             return f"<mo>{text}</mo>"
         if node.kind == "mi" and len(node.text) > 1 and node.text not in FUNCTION_NAMES:
             return f'<mi mathvariant="normal">{text}</mi>'
+        if node.kind == "mtext" and _is_phrase(node.text):
+            # Words in a formula keep a space on each side, as \text{ for all } does.
+            left, right = (p.replace(" ", "\u00a0") for p in _pads(node.text))
+            return f"<mtext>{left}{text}{right}</mtext>"
         return f"<{node.kind}>{text}</{node.kind}>"
     if isinstance(node, Row):
         inner = "".join(_ml(n) for n in node.items)
         return inner if len(node.items) == 1 else f"<mrow>{inner}</mrow>"
     if isinstance(node, Frac):
         return f"<mfrac>{_wrap(node.num)}{_wrap(node.den)}</mfrac>"
+    if isinstance(node, Sqrt):
+        return f"<msqrt>{_ml(node.body)}</msqrt>"
+    if isinstance(node, Accent):
+        stretch = "" if isinstance(node.base, Tok) else ' stretchy="true"'
+        mark = html.escape(node.mark)
+        return f'<mover accent="true">{_wrap(node.base)}<mo{stretch}>{mark}</mo></mover>'
+    if isinstance(node, Cases):
+        cell = '<mtd style="text-align:left;padding:0.1em 1em 0.1em 0">'
+        rows = "".join(
+            "<mtr>" + "".join(f"{cell}{_ml(c)}</mtd>" for c in row) + "</mtr>" for row in node.rows
+        )
+        return f'<mrow><mo stretchy="true">{{</mo><mtable>{rows}</mtable></mrow>'
+
     if isinstance(node, Scripts):
         base = _wrap(node.base)
         if node.sub and node.sup:
@@ -1148,17 +1809,76 @@ def to_latex(node) -> str:
     return _tex(node)
 
 
+# Names LaTeX itself defines as operators (\\log, \\max); others use \\operatorname.
+_LATEX_OPERATORS = {
+    "log",
+    "ln",
+    "exp",
+    "max",
+    "min",
+    "sup",
+    "inf",
+    "lim",
+    "liminf",
+    "limsup",
+    "arg",
+    "sin",
+    "cos",
+    "tan",
+    "cot",
+    "sec",
+    "csc",
+    "sinh",
+    "cosh",
+    "tanh",
+    "det",
+    "dim",
+    "ker",
+    "deg",
+    "gcd",
+    "Pr",
+}
+
+
+def _tex_alphabet(ch: str) -> str:
+    """'𝔼' -> '\\mathbb{E}'; any other character as it is."""
+    if ch in _FROM_ALPHABET:
+        alphabet, letter = _FROM_ALPHABET[ch]
+        return _TEX_ALPHABET[alphabet] + "{" + letter + "}"
+    return ch
+
+
+def _tex_escape(text: str) -> str:
+    return re.sub(r"([_#%&$])", r"\\\1", text)
+
+
+def _pads(text: str) -> tuple[str, str]:
+    """Spaces around words in a formula: none before "-th" or after a comma."""
+    if not _is_phrase(text):
+        return "", ""
+    stripped = text.strip()
+    return (" " if stripped[:1].isalpha() else "", " " if stripped[-1:].isalnum() else "")
+
+
+def _is_phrase(text: str) -> bool:
+    """Words that read as words ("for all", "if"), not a one-word label ("model")."""
+    return " " in text.strip() or text.strip() in _CONNECTIVES
+
+
 def _tex(node) -> str:
     if isinstance(node, Tok):
         if node.kind == "mo" and node.text == " ":
             return r"\quad "
         if node.kind == "mtext":
-            return r"\text{" + node.text + "}"
+            left, right = _pads(node.text)
+            return r"\text{" + left + _tex_escape(node.text) + right + "}"
         if node.kind == "mi" and len(node.text) > 1:
-            return (
-                ("\\" + node.text) if node.text in FUNCTION_NAMES else r"\mathrm{" + node.text + "}"
-            )
-        out = "".join(_LATEX.get(c, c) for c in node.text)
+            if node.text in _LATEX_OPERATORS:
+                return "\\" + node.text + " "
+            if node.text in FUNCTION_NAMES:
+                return r"\operatorname{" + node.text + "}"
+            return r"\mathrm{" + _tex_escape(node.text) + "}"
+        out = "".join(_LATEX.get(c) or _tex_alphabet(c) for c in node.text)
         if node.large and node.text in "()[]⟨⟩":
             out = (r"\left" if node.text in "([⟨" else r"\right") + out
         return out + (" " if out.startswith("\\") and out[-1].isalpha() else "")
@@ -1166,6 +1886,15 @@ def _tex(node) -> str:
         return "".join(_tex(n) for n in node.items).strip()
     if isinstance(node, Frac):
         return r"\frac{" + _tex(node.num) + "}{" + _tex(node.den) + "}"
+    if isinstance(node, Sqrt):
+        return r"\sqrt{" + _tex(node.body) + "}"
+    if isinstance(node, Accent):
+        wide = not isinstance(node.base, Tok) and node.mark in _ACCENT_WIDE_TEX
+        command = _ACCENT_WIDE_TEX[node.mark] if wide else _ACCENT_TEX.get(node.mark, "hat")
+        return "\\" + command + "{" + _tex(node.base) + "}"
+    if isinstance(node, Cases):
+        rows = r" \\ ".join(" & ".join(_tex(c) for c in row) for row in node.rows)
+        return r"\begin{cases} " + rows + r" \end{cases}"
     if isinstance(node, Scripts):
         out = _group(node.base)
         if node.sub:
@@ -1198,11 +1927,24 @@ def to_text(node) -> str:
         out = ""
         for n in node.items:
             piece = to_text(n)
-            spaced = isinstance(n, Tok) and n.kind == "mo" and n.text in "=≤≥<>≠≈≜∈+−→⇒±×"
+            spaced = isinstance(n, Tok) and (
+                (n.kind == "mo" and n.text in "=≤≥<>≠≈≜∈+−→⇒±×")
+                or (n.kind == "mtext" and _is_phrase(n.text))
+            )
             out += f" {piece} " if spaced else piece
         return re.sub(r"\s+", " ", out).strip()
     if isinstance(node, Frac):
         return f"({to_text(node.num)})/({to_text(node.den)})"
+    if isinstance(node, Accent):
+        inner = to_text(node.base)
+        mark = _ACCENT_COMBINING.get(node.mark, "")
+        # Composed where Unicode has the letter ("Ã"), so search and copy work.
+        return unicodedata.normalize("NFC", inner + mark if len(inner) == 1 else f"({inner}){mark}")
+    if isinstance(node, Cases):
+        return "{ " + "; ".join("  ".join(to_text(c) for c in row) for row in node.rows) + " }"
+    if isinstance(node, Sqrt):
+        inner = to_text(node.body)
+        return f"√{inner}" if len(inner) == 1 else f"√({inner})"
     if isinstance(node, Scripts):
         out = to_text(node.base)
         if node.sub:
@@ -1247,6 +1989,15 @@ def to_speech(node) -> str:
     return re.sub(r"\s+", " ", _say(node)).strip(" ,")
 
 
+def _say_char(c: str) -> str:
+    if c in _SPOKEN_EXTRA:
+        return _SPOKEN_EXTRA[c]
+    if c in _FROM_ALPHABET:
+        alphabet, letter = _FROM_ALPHABET[c]
+        return f"{_SPOKEN_ALPHABET[alphabet]} {letter}"
+    return SYMBOLS.get(c, c)
+
+
 def _say(node) -> str:
     if isinstance(node, list):
         return "; next line: ".join(_say(r) for r in node)
@@ -1255,11 +2006,17 @@ def _say(node) -> str:
             return node.text
         if node.kind == "mi" and len(node.text) > 1:
             return node.text
-        return " ".join(
-            _SPOKEN_EXTRA.get(c) if c in _SPOKEN_EXTRA else SYMBOLS.get(c, c) for c in node.text
-        )
+        return " ".join(_say_char(c) for c in node.text)
     if isinstance(node, Row):
         return " ".join(_say(n) for n in node.items)
+    if isinstance(node, Accent):
+        return f"{_say(node.base)} {_ACCENT_SPOKEN.get(node.mark, 'accent')}"
+    if isinstance(node, Cases):
+        parts = ["; ".join(" ".join(_say(c) for c in row) for row in node.rows)]
+        return "the cases: " + parts[0] + "; end cases"
+    if isinstance(node, Sqrt):
+        inner = _say(node.body)
+        return f"the square root of {inner}" + ("" if len(inner.split()) <= 2 else ", end root")
     if isinstance(node, Frac):
         num, den = _say(node.num), _say(node.den)
         if len(num.split()) <= 2 and len(den.split()) <= 2:

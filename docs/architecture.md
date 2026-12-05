@@ -77,6 +77,26 @@ written as MathML (which browsers typeset natively and screen readers read),
 LaTeX (for copying), plain text and a spoken form. No equation is shown as an
 image.
 
+The rules are about typesetting, not about any one paper:
+
+- **Which lines are equations.** A display is set off: centred or indented,
+  not starting at the column's margin with a word of prose. A line with three
+  or more prose words is running text, even if it holds symbols, so maths in a
+  sentence stays in the sentence. Footnotes, tick labels and algorithm steps
+  ("3: for each …") are not equations.
+- **Rows.** Lines are matched by their baseline band, not their bounding box,
+  because a tall ∑ or fraction reaches into the next line. Lines never join
+  across the gutter between two columns.
+- **Structure.** Square roots (√ with its overline), wide accents (x̂, Ã),
+  cases (a tall brace with rows beside it), limits, fractions, and words set
+  in maths ("if", "otherwise") are recovered, built inside out. TeX's font
+  families become Unicode maths alphabets (𝔼, 𝒩, 𝐱, 𝔤).
+- **Numbers.** "(3)", "(4.1)", "(A.3)" at the right, or on the line below
+  when the equation is too wide for both.
+- **Inline maths.** In running text, ∑ and brackets from the extension font
+  are named the same way, and an accent set above a letter is joined to it
+  (v̄, not "¯v").
+
 ### Why rules and not a model for layout?
 
 The README's rule: *deterministic extraction whenever possible; models when
