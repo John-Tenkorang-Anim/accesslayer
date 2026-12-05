@@ -1,0 +1,149 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
+import AxeBuilder from "@axe-core/playwright";
+import { type Page, expect, test } from "@playwright/test";
+
+/** Generate the same two-column test paper the API tests use. */
+function makeFixturePdf(): string {
+  const dir = path.resolve("test-results/fixtures");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "two-column-paper.pdf");
+  execFileSync(
+    path.resolve("../api/.venv/bin/python"),
+    [
+      "-c",
+      "import sys; sys.path.insert(0, 'tests'); from pdf_factory import two_column_paper; " +
+        `open(${JSON.stringify(file)}, 'wb').write(two_column_paper())`,
+    ],
+    { cwd: path.resolve("../api") },
+  );
+  return file;
+}
+
+async function expectNoAxeViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
+    .analyze();
+  const summary = results.violations.map(
+    (v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`,
+  );
+  expect(summary, summary.join("\n")).toEqual([]);
+}
+
+async function uploadAndOpen(page: Page): Promise<string> {
+  await page.goto("/");
+  await page.getByLabel("Choose an academic PDF").setInputFiles(makeFixturePdf());
+  await page.getByRole("button", { name: "Convert document" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("two-column-paper", {
+    timeout: 15_000,
+  });
+  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 30_000 });
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Accessible Reading of Scientific Papers" }),
+  ).toBeVisible();
+  return page.url();
+}
+
+test("home page is accessible and the skip link works", async ({ page }) => {
+  await page.goto("/");
+  await expectNoAxeViolations(page);
+
+  await page.keyboard.press("Tab");
+  const skip = page.getByRole("link", { name: "Skip to main content" });
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeVisible();
+});
+
+test("choosing no file shows an error tied to the file field", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Convert document" }).click();
+  const input = page.getByLabel("Choose an academic PDF");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Choose a PDF file first.")).toBeVisible();
+});
+
+test("upload, read, navigate, give feedback and delete", async ({ page }) => {
+  await uploadAndOpen(page);
+  await expectNoAxeViolations(page);
+
+  // Headings form a usable outline: one h1, sections as h2/h3.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  for (const name of ["Abstract", "1 Introduction", "2 Method", "3 Conclusion", "References"]) {
+    await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { level: 3, name: "2.1 Tables" })).toBeVisible();
+
+  // Contents links jump to sections.
+  const contents = page.getByRole("navigation", { name: "Contents" });
+  await contents.getByRole("link", { name: "3 Conclusion" }).click();
+  await expect(page).toHaveURL(/#n\d+$/);
+
+  // The table is a real table with header cells, values exactly as printed.
+  const table = page.getByRole("table", { name: /Accuracy and latency/ });
+  await expect(table.getByRole("columnheader")).toHaveText(["Model", "Accuracy", "Latency"]);
+  await expect(table.getByRole("rowheader")).toHaveText(["A", "B"]);
+  await expect(table.getByRole("cell")).toHaveText(["91%", "12 ms", "94%", "30 ms"]);
+
+  // Figure: caption is its accessible name; original image loads on demand.
+  const figure = page.getByRole("figure", { name: /Training loss falls/ });
+  await figure.getByText("View original figure").click();
+  const image = figure.getByRole("img", { name: /original figure from page 2/ });
+  await expect(image).toBeVisible();
+  expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+
+  // Equation shows the spoken form and the exact extracted text.
+  const equation = page.getByRole("group", { name: "Equation 1" });
+  await expect(equation).toContainText("T equals C plus a N plus b M");
+
+  // Feedback.
+  await figure.getByText("Give feedback on this figure 1").click();
+  await figure.getByLabel("Partly").check();
+  await figure.getByLabel("Information is missing").check();
+  await figure.getByRole("button", { name: "Send feedback" }).click();
+  await expect(figure.getByRole("status")).toHaveText("Thank you. Your feedback was saved.");
+
+  // Delete.
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Delete “Accessible Reading/ }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText("No documents yet.")).toBeVisible();
+});
+
+test("reading settings apply immediately, persist, and return focus", async ({ page }) => {
+  await uploadAndOpen(page);
+  const opener = page.getByRole("button", { name: "Reading settings" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Reading settings" });
+  await expect(dialog).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  await dialog.getByLabel("Largest").check();
+  await dialog.getByLabel("High contrast").check();
+  await dialog.getByLabel("A list, one row at a time").check();
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "200");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  // Table now reads as a list of rows; the grid is hidden.
+  await expect(page.getByRole("table")).toBeHidden();
+  await expect(page.getByText("Row 1:", { exact: false })).toBeAttached();
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
+  await expectNoAxeViolations(page); // high contrast at 200% text must still pass
+});
+
+test("reader works with JavaScript disabled", async ({ browser, page }) => {
+  const url = await uploadAndOpen(page);
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const noJs = await context.newPage();
+  await noJs.goto(url);
+  await expect(noJs.getByRole("heading", { level: 2, name: "1 Introduction" })).toBeVisible();
+  await expect(noJs.getByRole("table", { name: /Accuracy and latency/ })).toBeVisible();
+  await context.close();
+});
