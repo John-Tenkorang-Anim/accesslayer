@@ -81,8 +81,8 @@ def semantic_key(document_id: str) -> str:
     return f"documents/{document_id}/semantic.json"
 
 
-def figure_key(document_id: str, node_id: str, ext: str) -> str:
-    return f"documents/{document_id}/figures/{node_id}.{ext}"
+def figure_key(document_id: str, node_id: str, ext: str, version: int = 1) -> str:
+    return f"documents/{document_id}/figures/{node_id}.v{version}.{ext}"
 
 
 def document_prefix(document_id: str) -> str:

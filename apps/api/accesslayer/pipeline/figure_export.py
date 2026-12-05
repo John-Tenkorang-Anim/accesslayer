@@ -22,6 +22,8 @@ PADDING = 4.0
 IMAGE_COVERAGE = 0.85
 """An embedded image covering this share of the region *is* the figure."""
 MAX_SVG_BYTES = 8 * 1024 * 1024
+EXPORT_VERSION = 2
+"""Bump when the export changes, so figures cached by an older version are redone."""
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,7 @@ def _vector_svg(
     return ExportedFigure(svg, "image/svg+xml")
 
 
+_TEXT_TAG = re.compile(r"<(text|tspan)\b[^>]*>")
 _FONT_FAMILY = re.compile(r'font-family="([^"]*)"')
 
 
@@ -80,19 +83,26 @@ def _with_font_fallbacks(svg: str) -> str:
     """PDF fonts are not available in the browser; fall back to similar system fonts.
 
     Text stays real text (selectable, searchable); only its typeface may differ
-    slightly from the PDF.
+    slightly from the PDF. Each tag is edited on its own, so an attribute is
+    never added twice (that would make the SVG invalid XML).
     """
 
-    def fallback(match: re.Match[str]) -> str:
-        name = match[1]
-        family = (
+    def fix_tag(tag: re.Match[str]) -> str:
+        text = tag[0]
+        family = _FONT_FAMILY.search(text)
+        if family is None:
+            return text
+        name = family[1]
+        serif = re.search(r"times|serif|roman|minion|georgia|cmr|tiro", name, re.I)
+        fallback = (
             "Georgia, 'Times New Roman', serif"
-            if re.search(r"times|serif|roman|minion|georgia|cmr|tiro", name, re.I)
-            else "-apple-system, 'Helvetica Neue', Arial, sans-serif"
+            if serif
+            else ("-apple-system, 'Helvetica Neue', Arial, sans-serif")
         )
-        weight = (
-            ' font-weight="bold"' if re.search(r"bold|\.B(I)?$|black|heavy", name, re.I) else ""
-        )
-        return f'font-family="{name}, {family}"{weight}'
+        text = text.replace(family[0], f'font-family="{name}, {fallback}"', 1)
+        bold = re.search(r"bold|\.B(I)?$|black|heavy", name, re.I)
+        if bold and "font-weight=" not in text:
+            text = text.replace("font-family=", 'font-weight="bold" font-family=', 1)
+        return text
 
-    return _FONT_FAMILY.sub(fallback, svg)
+    return _TEXT_TAG.sub(fix_tag, svg)

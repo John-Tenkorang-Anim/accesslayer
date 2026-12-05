@@ -113,6 +113,8 @@ def test_font_style_from_name(font, bold, italic):
 
 
 def test_vector_figure_exports_as_svg_with_real_text():
+    from xml.etree import ElementTree
+
     import pymupdf
 
     from accesslayer.pipeline.figure_export import export_figure
@@ -122,3 +124,4 @@ def test_vector_figure_exports_as_svg_with_real_text():
     assert exported is not None and exported.media_type == "image/svg+xml"
     svg = exported.data.decode()
     assert "<text" in svg and "sans-serif" in svg  # labels stay text, with a fallback font
+    ElementTree.fromstring(exported.data)  # well-formed XML, or browsers refuse to show it

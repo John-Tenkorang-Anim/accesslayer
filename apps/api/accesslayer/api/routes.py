@@ -57,7 +57,7 @@ from accesslayer.db import (
 from accesslayer.ir.schema import SCHEMA_VERSION, SemanticDocument
 from accesslayer.jobs import queue
 from accesslayer.pipeline.errors import PermanentError
-from accesslayer.pipeline.figure_export import ExportedFigure, export_figure
+from accesslayer.pipeline.figure_export import EXPORT_VERSION, ExportedFigure, export_figure
 from accesslayer.pipeline.formats import detect_format, to_pdf
 from accesslayer.storage import (
     Storage,
@@ -293,7 +293,7 @@ def get_figure(
         "X-Content-Type-Options": "nosniff",
     }
     for ext, media in _FIGURE_TYPES.items():
-        key = figure_key(document.id, node_id, ext)
+        key = figure_key(document.id, node_id, ext, EXPORT_VERSION)
         if storage.exists(key):
             return Response(storage.get(key), media_type=media, headers=headers)
 
@@ -318,7 +318,7 @@ def get_figure(
         pdf.close()
 
     ext = next(e for e, m in _FIGURE_TYPES.items() if m == exported.media_type)
-    storage.put(figure_key(document.id, node_id, ext), exported.data)
+    storage.put(figure_key(document.id, node_id, ext, EXPORT_VERSION), exported.data)
     return Response(exported.data, media_type=exported.media_type, headers=headers)
 
 
