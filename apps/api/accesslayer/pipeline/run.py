@@ -1,0 +1,172 @@
+"""The pipeline entry point: PDF bytes in, validated Semantic IR out.
+
+    PARSING              open the PDF, check it, extract text with positions
+    OCR                  recognize text on scanned pages (skipped when not needed)
+    LAYOUT               remove headers/footers, find tables and figures
+    SEMANTIC_PROCESSING  classify blocks, reading order, build the IR, AI enrichment
+    VALIDATING           integrity checks and accessibility findings
+
+The pipeline knows nothing about the database or HTTP. It reports progress
+through the small ``Progress`` interface and receives optional AI enrichment
+through ``Enricher``, so it can run in a worker, a test, or a benchmark script
+unchanged.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import PurePath
+from typing import Protocol
+
+import pymupdf
+
+from accesslayer.db import JobState
+from accesslayer.ir.schema import Issue, SemanticDocument
+from accesslayer.ir.validate import validate
+from accesslayer.pipeline.artifacts import remove_page_furniture
+from accesslayer.pipeline.build import PageLayout, build_document
+from accesslayer.pipeline.extract import extract_page, open_pdf, page_needs_ocr, try_ocr_textpage
+from accesslayer.pipeline.figures import detect_figures
+from accesslayer.pipeline.primitives import PageContent
+from accesslayer.pipeline.tables import detect_tables
+
+log = logging.getLogger(__name__)
+
+PIPELINE_VERSION = "0.1.0"
+
+
+class Progress(Protocol):
+    def enter(self, state: JobState) -> None: ...
+    def skip(self, state: JobState) -> None: ...
+
+
+class NullProgress:
+    def enter(self, state: JobState) -> None:
+        pass
+
+    def skip(self, state: JobState) -> None:
+        pass
+
+
+class Enricher(Protocol):
+    """Adds AI-generated content (figure descriptions, ...) to a built document."""
+
+    def enrich(self, document: SemanticDocument, pdf: pymupdf.Document) -> SemanticDocument: ...
+
+
+def run_pipeline(
+    *,
+    document_id: str,
+    pdf_bytes: bytes,
+    filename: str,
+    max_pages: int,
+    progress: Progress | None = None,
+    enricher: Enricher | None = None,
+) -> SemanticDocument:
+    progress = progress or NullProgress()
+    issues: list[Issue] = []
+
+    # --- PARSING ---------------------------------------------------------------
+    progress.enter(JobState.PARSING)
+    pdf = open_pdf(pdf_bytes, max_pages=max_pages)
+    try:
+        needs_ocr = [page_needs_ocr(page) for page in pdf]
+        pages: list[PageContent] = [
+            extract_page(page)
+            if not scanned
+            else PageContent(number=page.number + 1, width=page.rect.width, height=page.rect.height)
+            for page, scanned in zip(pdf, needs_ocr, strict=True)
+        ]
+
+        # --- OCR -------------------------------------------------------------------
+        scanned_numbers = [i for i, flag in enumerate(needs_ocr) if flag]
+        if scanned_numbers:
+            progress.enter(JobState.OCR)
+            _ocr_pages(pdf, pages, scanned_numbers, issues)
+        else:
+            progress.skip(JobState.OCR)
+
+        # --- LAYOUT ----------------------------------------------------------------
+        progress.enter(JobState.LAYOUT)
+        removed = remove_page_furniture(pages)
+        if removed:
+            issues.append(
+                Issue(
+                    code="furniture_removed",
+                    severity="info",
+                    message=f"Removed {removed} repeated page headers, footers and page numbers "
+                    "so they do not interrupt reading.",
+                )
+            )
+        layouts = []
+        for page, content in zip(pdf, pages, strict=True):
+            tables = detect_tables(page) if not content.ocr_unavailable else []
+            figures = detect_figures(content, exclude=[t.rect for t in tables])
+            layouts.append(PageLayout(content=content, tables=tables, figures=figures))
+
+        # --- SEMANTIC_PROCESSING ------------------------------------------------------
+        progress.enter(JobState.SEMANTIC_PROCESSING)
+        document = build_document(
+            document_id=document_id,
+            layouts=layouts,
+            fallback_title=_fallback_title(pdf, filename),
+            source_kind=_source_kind(needs_ocr),
+            pipeline_version=PIPELINE_VERSION,
+            issues=issues,
+        )
+        if enricher is not None:
+            document = enricher.enrich(document, pdf)
+
+        # --- VALIDATING --------------------------------------------------------------
+        progress.enter(JobState.VALIDATING)
+        return validate(document)
+    finally:
+        pdf.close()
+
+
+def _ocr_pages(
+    pdf: pymupdf.Document, pages: list[PageContent], indexes: list[int], issues: list[Issue]
+) -> None:
+    recognized: list[int] = []
+    for index in indexes:
+        page = pdf[index]
+        textpage = try_ocr_textpage(page)
+        if textpage is None:
+            pages[index].needs_ocr = True
+            pages[index].ocr_unavailable = True
+            continue
+        content = extract_page(page, textpage=textpage, origin="ocr")
+        content.needs_ocr = True
+        pages[index] = content
+        recognized.append(index + 1)
+
+    if recognized:
+        issues.append(
+            Issue(
+                code="ocr_used",
+                severity="info",
+                message=f"Text on page(s) {_page_list(recognized)} was recognized from images "
+                "(OCR) and may contain recognition errors.",
+            )
+        )
+
+
+def _source_kind(needs_ocr: list[bool]) -> str:
+    if not any(needs_ocr):
+        return "native"
+    return "scanned" if all(needs_ocr) else "mixed"
+
+
+def _fallback_title(pdf: pymupdf.Document, filename: str) -> str:
+    """Title from PDF metadata when it looks real, otherwise from the file name."""
+    meta_title = (pdf.metadata or {}).get("title", "") or ""
+    junk = re.compile(r"(^untitled|microsoft word|\.docx?$|\.pdf$|^\s*$)", re.I)
+    if len(meta_title) > 3 and not junk.search(meta_title):
+        return meta_title.strip()
+    stem = PurePath(filename).stem
+    return re.sub(r"[_-]+", " ", stem).strip() or "Untitled document"
+
+
+def _page_list(numbers: list[int]) -> str:
+    return ", ".join(str(n) for n in numbers)

@@ -1,0 +1,273 @@
+"""HTTP endpoints.
+
+GET    /health                                  liveness check
+GET    /config                                  limits and whether AI is available
+POST   /documents                               upload a PDF (returns 202 at once)
+GET    /documents                               list documents
+GET    /documents/{id}                          status, stages, errors
+GET    /documents/{id}/semantic                 the Semantic IR (when READY)
+GET    /documents/{id}/original                 the uploaded PDF
+GET    /documents/{id}/pages/{n}/image          render (part of) an original page
+POST   /documents/{id}/feedback                 feedback on one element
+POST   /documents/{id}/retry                    retry a failed conversion
+DELETE /documents/{id}                          delete the document and everything derived
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Annotated
+
+import pymupdf
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import JSONResponse
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from accesslayer.api.schemas import (
+    DocumentDetail,
+    DocumentSummary,
+    FeedbackIn,
+    ServerConfig,
+)
+from accesslayer.config import Settings, get_settings
+from accesslayer.db import Document, Feedback, Job, JobState, Prediction, new_id, session_scope
+from accesslayer.ir.schema import SCHEMA_VERSION, SemanticDocument
+from accesslayer.jobs import queue
+from accesslayer.storage import (
+    Storage,
+    document_prefix,
+    get_storage,
+    original_key,
+    semantic_key,
+)
+
+router = APIRouter()
+
+_DOC_ID = re.compile(r"^doc_[0-9a-f]{20}$")
+_READ_CHUNK = 1024 * 1024
+MAX_RENDER_PIXELS = 4_000_000
+
+
+def db_session():
+    with session_scope() as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(db_session)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+StorageDep = Annotated[Storage, Depends(get_storage)]
+
+
+def _problem(status_code: int, message: str) -> HTTPException:
+    """Errors carry a sentence a person can act on, shown as-is in the web app."""
+    return HTTPException(status_code=status_code, detail=message)
+
+
+def _get_document(session: Session, document_id: str) -> Document:
+    if not _DOC_ID.match(document_id):
+        raise _problem(404, "We couldn't find that document.")
+    document = session.get(Document, document_id)
+    if document is None:
+        raise _problem(404, "We couldn't find that document. It may have been deleted.")
+    return document
+
+
+# --- Meta ------------------------------------------------------------------------
+
+
+@router.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/config", response_model=ServerConfig)
+def config(settings: SettingsDep) -> ServerConfig:
+    return ServerConfig(
+        ai_available=settings.ai_enabled,
+        ai_provider="Anthropic (Claude)" if settings.model_provider == "anthropic" else None,
+        max_upload_mb=settings.max_upload_mb,
+        max_pages=settings.max_pages,
+    )
+
+
+# --- Documents ---------------------------------------------------------------------
+
+
+@router.post("/documents", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentDetail)
+async def upload_document(
+    session: SessionDep,
+    settings: SettingsDep,
+    storage: StorageDep,
+    file: Annotated[UploadFile, File(description="An academic PDF")],
+    use_ai: Annotated[bool, Form()] = False,
+) -> JSONResponse:
+    filename = (file.filename or "document.pdf").strip()[:255]
+    if not filename.lower().endswith(".pdf") and file.content_type != "application/pdf":
+        raise _problem(415, "Please choose a PDF file. Other file types aren't supported yet.")
+
+    data = bytearray()
+    while chunk := await file.read(_READ_CHUNK):
+        data.extend(chunk)
+        if len(data) > settings.max_upload_bytes:
+            raise _problem(
+                413, f"This file is larger than {settings.max_upload_mb} MB, the upload limit."
+            )
+    if not data:
+        raise _problem(422, "This file is empty. Please choose another file.")
+    if not bytes(data[:5]) == b"%PDF-":
+        raise _problem(415, "This file isn't a PDF, even though its name ends in .pdf.")
+
+    document = Document(
+        id=new_id("doc"),
+        filename=filename,
+        size_bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+        ai_enabled=use_ai and settings.ai_enabled,
+        status=JobState.QUEUED,
+    )
+    storage.put(original_key(document.id), bytes(data))
+    session.add(document)
+    session.flush()
+    job = queue.enqueue(session, document.id)
+    session.flush()
+
+    body = DocumentDetail.build(document, job)
+    return JSONResponse(
+        status_code=202,
+        content=body.model_dump(mode="json"),
+        headers={"Location": f"/documents/{document.id}"},
+    )
+
+
+@router.get("/documents", response_model=list[DocumentSummary])
+def list_documents(session: SessionDep) -> list[DocumentSummary]:
+    documents = session.scalars(select(Document).order_by(Document.created_at.desc())).all()
+    return [DocumentSummary.of(d) for d in documents]
+
+
+@router.get("/documents/{document_id}", response_model=DocumentDetail)
+def get_document(document_id: str, session: SessionDep) -> DocumentDetail:
+    document = _get_document(session, document_id)
+    return DocumentDetail.build(document, queue.latest_job(session, document.id))
+
+
+@router.get("/documents/{document_id}/semantic", response_model=SemanticDocument)
+def get_semantic(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
+    document = _get_document(session, document_id)
+    if document.status != JobState.READY or not storage.exists(semantic_key(document.id)):
+        raise _problem(409, "This document is not ready yet.")
+    # Stored already validated; serve the bytes without re-parsing.
+    return Response(storage.get(semantic_key(document.id)), media_type="application/json")
+
+
+@router.get("/documents/{document_id}/original")
+def get_original(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
+    document = _get_document(session, document_id)
+    safe_name = re.sub(r"[^\w .()-]", "_", document.filename) or "document.pdf"
+    return Response(
+        storage.get(original_key(document.id)),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
+
+
+@router.get("/documents/{document_id}/pages/{page}/image")
+def get_page_image(
+    document_id: str,
+    page: int,
+    session: SessionDep,
+    storage: StorageDep,
+    x0: Annotated[float | None, Query()] = None,
+    y0: Annotated[float | None, Query()] = None,
+    x1: Annotated[float | None, Query()] = None,
+    y1: Annotated[float | None, Query()] = None,
+    scale: Annotated[float, Query(gt=0, le=4)] = 2.0,
+) -> Response:
+    """Render a page, or a region of it, from the original PDF ("view original")."""
+    document = _get_document(session, document_id)
+    pdf = pymupdf.open(stream=storage.get(original_key(document.id)), filetype="pdf")
+    try:
+        if not 1 <= page <= pdf.page_count:
+            raise _problem(404, f"This document has no page {page}.")
+        pdf_page = pdf[page - 1]
+        clip = pdf_page.rect
+        if None not in (x0, y0, x1, y1):
+            clip = pymupdf.Rect(x0 - 6, y0 - 6, x1 + 6, y1 + 6) & pdf_page.rect
+            if clip.is_empty:
+                raise _problem(422, "That region is outside the page.")
+        # Keep renders bounded no matter what scale is requested.
+        scale = min(scale, (MAX_RENDER_PIXELS / max(clip.width * clip.height, 1)) ** 0.5)
+        png = pdf_page.get_pixmap(clip=clip, matrix=pymupdf.Matrix(scale, scale)).tobytes("png")
+    finally:
+        pdf.close()
+    return Response(
+        png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"}
+    )
+
+
+@router.post("/documents/{document_id}/feedback", status_code=201)
+def post_feedback(
+    document_id: str, body: FeedbackIn, session: SessionDep, storage: StorageDep
+) -> dict[str, str]:
+    document = _get_document(session, document_id)
+    if not storage.exists(semantic_key(document.id)):
+        raise _problem(409, "This document is not ready yet.")
+    ir = SemanticDocument.model_validate_json(storage.get(semantic_key(document.id)))
+    node = next((n for n in ir.nodes if n.id == body.node_id), None)
+    if node is None:
+        raise _problem(404, "That part of the document no longer exists.")
+
+    generated = getattr(node, "description", None) or getattr(node, "explanation", None)
+    feedback_id = new_id("fb")
+    session.add(
+        Feedback(
+            id=feedback_id,
+            document_id=document.id,
+            node_id=node.id,
+            node_type=node.type,
+            rating=body.rating,
+            problems=list(body.problems),
+            comment=(body.comment or "").strip() or None,
+            prediction_id=generated.prediction_id if generated else None,
+            ir_schema_version=SCHEMA_VERSION,
+        )
+    )
+    return {"id": feedback_id, "message": "Thank you. Your feedback was saved."}
+
+
+@router.post("/documents/{document_id}/retry", status_code=202, response_model=DocumentDetail)
+def retry_document(document_id: str, session: SessionDep) -> DocumentDetail:
+    document = _get_document(session, document_id)
+    current = queue.latest_job(session, document.id)
+    if current is not None and not current.state.is_terminal:
+        raise _problem(409, "This document is already being converted.")
+    job = queue.enqueue(session, document.id)
+    session.flush()
+    return DocumentDetail.build(document, job)
+
+
+@router.delete("/documents/{document_id}", status_code=204)
+def delete_document(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
+    """Delete the PDF, the IR, jobs, AI predictions and feedback. Nothing is kept."""
+    document = _get_document(session, document_id)
+    for model in (Feedback, Prediction, Job):
+        session.execute(delete(model).where(model.document_id == document.id))
+    session.delete(document)
+    session.flush()
+    storage.delete_prefix(document_prefix(document.id))
+    return Response(status_code=204)

@@ -1,0 +1,506 @@
+"""Assemble the Semantic IR from extracted, ordered and classified page content.
+
+Steps, in order:
+
+1. Put every text block, table and figure of a page into reading order.
+2. Classify text blocks (classify.py).
+3. Find the document title.
+4. Attach "Figure N:" / "Table N:" captions to the nearest figure or table.
+5. Emit IR nodes, with a page marker at the start of every page.
+6. Repair structure that the page layout broke apart:
+   * paragraphs split across columns or pages are joined
+   * list items split across blocks are joined into one list
+   * the reference section becomes a list of references
+   * the abstract and the author block get their roles
+   * heading levels are assigned and made consistent
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Literal
+
+from accesslayer.ir.schema import (
+    Equation,
+    Figure,
+    Footnote,
+    Heading,
+    Issue,
+    ListBlock,
+    Node,
+    Notice,
+    PageMarker,
+    Paragraph,
+    SemanticDocument,
+    Table,
+)
+from accesslayer.pipeline.classify import (
+    KNOWN_SECTIONS,
+    Classified,
+    DocStats,
+    body_font_size,
+    classify,
+)
+from accesslayer.pipeline.figures import FigureRegion
+from accesslayer.pipeline.math_speech import speak
+from accesslayer.pipeline.primitives import PageContent, Rect, join_lines
+from accesslayer.pipeline.reading_order import reading_order
+from accesslayer.pipeline.tables import DetectedTable
+
+CAPTION_MAX_DISTANCE_SHARE = 0.25
+"""A caption is attached to a figure/table at most this share of the page height away."""
+
+_REFERENCES = re.compile(r"^(references|bibliography|works cited|literature cited)$", re.I)
+_REFERENCE_START = re.compile(r"(?=\[\d{1,3}\]\s)")
+_TERMINAL = re.compile(r"[.!?:\"”’)\]]$")
+
+
+@dataclass
+class FlowItem:
+    """Something with a position on the page that takes part in reading order."""
+
+    rect: Rect
+    kind: Literal["text", "table", "figure"]
+    classified: Classified | None = None
+    table: DetectedTable | None = None
+    figure: FigureRegion | None = None
+    caption: Classified | None = None
+
+
+@dataclass
+class PageLayout:
+    content: PageContent
+    tables: list[DetectedTable] = field(default_factory=list)
+    figures: list[FigureRegion] = field(default_factory=list)
+
+
+@dataclass
+class _Meta:
+    """Facts about a node used while building, but not stored in the IR."""
+
+    size: float = 0.0
+    depth: int | None = None
+    page: int = 1
+
+
+class _Ids:
+    def __init__(self) -> None:
+        self._counter = itertools.count(1)
+
+    def __call__(self) -> str:
+        return f"n{next(self._counter)}"
+
+
+def build_document(
+    *,
+    document_id: str,
+    layouts: list[PageLayout],
+    fallback_title: str,
+    source_kind: Literal["native", "scanned", "mixed"],
+    pipeline_version: str,
+    issues: list[Issue],
+) -> SemanticDocument:
+    pages = [layout.content for layout in layouts]
+    stats = DocStats(body_size=body_font_size(pages))
+    ordered_pages = [_order_page(layout, stats) for layout in layouts]
+
+    title = _extract_title(ordered_pages, layouts, stats) or fallback_title
+    for page_items, layout in zip(ordered_pages, layouts, strict=True):
+        _attach_captions(page_items, layout.content)
+
+    ids = _Ids()
+    meta: dict[str, _Meta] = {}
+    nodes: list[Node] = []
+    for page_items, layout in zip(ordered_pages, layouts, strict=True):
+        nodes.extend(_emit_page(page_items, layout.content, ids, meta))
+
+    nodes = _merge_continuations(nodes)
+    nodes = _merge_lists(nodes)
+    nodes = _build_references(nodes, ids)
+    nodes = _mark_abstract_and_authors(nodes, ids, meta, title_from_page=title != fallback_title)
+    level_fixes = _assign_heading_levels(nodes, meta)
+    if level_fixes:
+        issues = [
+            *issues,
+            Issue(
+                code="heading_levels_adjusted",
+                severity="info",
+                message=f"{level_fixes} heading level(s) were adjusted so that levels never skip.",
+            ),
+        ]
+
+    return SemanticDocument(
+        document_id=document_id,
+        title=title,
+        page_count=len(pages),
+        source_kind=source_kind,
+        page_sizes=[(round(p.width, 2), round(p.height, 2)) for p in pages],
+        nodes=nodes,
+        issues=issues,
+        pipeline_version=pipeline_version,
+    )
+
+
+# --- 1-2. Order and classify -----------------------------------------------------
+
+
+def _order_page(layout: PageLayout, stats: DocStats) -> list[FlowItem]:
+    page = layout.content
+    claimed = {id(b) for fig in layout.figures for b in fig.label_blocks}
+    items: list[FlowItem] = []
+
+    for block in page.blocks:
+        if id(block) in claimed:
+            continue
+        inside_table = any(block.rect.overlap_ratio(t.rect) > 0.5 for t in layout.tables)
+        classified = classify(block, page, stats)
+        if inside_table and classified.kind != "caption":
+            continue  # its text is already in the table's cells
+        items.append(FlowItem(rect=block.rect, kind="text", classified=classified))
+
+    items += [FlowItem(rect=t.rect, kind="table", table=t) for t in layout.tables]
+    items += [FlowItem(rect=f.rect, kind="figure", figure=f) for f in layout.figures]
+    return reading_order(items)
+
+
+# --- 3. Title ----------------------------------------------------------------------
+
+
+def _extract_title(
+    ordered_pages: list[list[FlowItem]], layouts: list[PageLayout], stats: DocStats
+) -> str | None:
+    """The largest text near the top of page 1, if it is clearly larger than body text."""
+    if not ordered_pages:
+        return None
+    first_page = layouts[0].content
+    candidates = [
+        item
+        for item in ordered_pages[0]
+        if item.classified is not None
+        and item.rect.y0 < first_page.height * 0.45
+        and item.classified.block.size >= stats.body_size * 1.3
+        and item.classified.block.word_count >= 2
+    ]
+    if not candidates:
+        return None
+    best = max(candidates, key=lambda it: it.classified.block.size)  # type: ignore[union-attr]
+    ordered_pages[0].remove(best)
+    return best.classified.block.text  # type: ignore[union-attr]
+
+
+# --- 4. Captions ------------------------------------------------------------------
+
+
+def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
+    """Pair each caption with the closest figure/table of its kind on the page."""
+    max_distance = page.height * CAPTION_MAX_DISTANCE_SHARE
+    captions = [it for it in items if it.classified is not None and it.classified.kind == "caption"]
+    pairs: list[tuple[float, FlowItem, FlowItem]] = []
+    for cap in captions:
+        assert cap.classified is not None
+        wanted = cap.classified.caption_kind
+        for target in items:
+            if target.kind != wanted:
+                continue
+            if cap.rect.horizontal_overlap(target.rect) <= 0:
+                continue
+            distance = cap.rect.vertical_gap(target.rect)
+            if distance <= max_distance:
+                pairs.append((distance, cap, target))
+
+    used: set[int] = set()
+    for _, cap, target in sorted(pairs, key=lambda p: p[0]):
+        if id(cap) in used or id(target) in used:
+            continue
+        target.caption = cap.classified
+        used.update({id(cap), id(target)})
+        items.remove(cap)
+
+
+# --- 5. Emit nodes ----------------------------------------------------------------
+
+
+def _emit_page(
+    items: list[FlowItem], page: PageContent, ids: _Ids, meta: dict[str, _Meta]
+) -> list[Node]:
+    n = page.number
+    nodes: list[Node] = [PageMarker(id=ids(), page=n, source=[page.rect.to_source(n)])]
+
+    if page.ocr_unavailable:
+        nodes.append(
+            Notice(
+                id=ids(),
+                text=f"Page {n} looks like a scanned image. Its text could not be read because "
+                "text recognition (OCR) is not available on this server. "
+                "Use “View original” to see the page.",
+                source=[page.rect.to_source(n)],
+            )
+        )
+
+    for item in items:
+        node = _node_for(item, page, ids, meta, previous=nodes[-1])
+        if node is not None:
+            nodes.append(node)
+    return nodes
+
+
+def _node_for(
+    item: FlowItem, page: PageContent, ids: _Ids, meta: dict[str, _Meta], previous: Node
+) -> Node | None:
+    n = page.number
+    source = [item.rect.to_source(n)]
+
+    if item.kind == "figure":
+        assert item.figure is not None
+        return Figure(
+            id=ids(),
+            source=source,
+            confidence=0.8 if item.caption else 0.6,
+            number=item.caption.number if item.caption else None,
+            caption=item.caption.text if item.caption else None,
+            labels=item.figure.labels,
+        )
+
+    if item.kind == "table":
+        assert item.table is not None
+        return Table(
+            id=ids(),
+            source=source,
+            confidence=0.7,
+            number=item.caption.number if item.caption else None,
+            caption=item.caption.text if item.caption else None,
+            header=item.table.header,
+            rows=item.table.rows,
+        )
+
+    c = item.classified
+    assert c is not None
+    origin = c.block.origin
+    common = {"source": source, "confidence": c.confidence, "origin": origin}
+    if origin == "ocr":
+        common["confidence"] = min(c.confidence, 0.6)
+
+    match c.kind:
+        case "heading":
+            node_id = ids()
+            meta[node_id] = _Meta(size=c.block.size, depth=c.heading_depth, page=n)
+            return Heading(id=node_id, level=2, text=c.text, number=c.number, **common)
+        case "caption" if c.caption_kind == "figure":
+            # A figure caption with no detectable figure region (e.g. a figure we
+            # could not isolate). Keep it as a figure so it stays navigable.
+            return Figure(
+                id=ids(),
+                source=source,
+                confidence=0.4,
+                number=c.number,
+                caption=c.text,
+                region_detected=False,
+            )
+        case "caption":
+            return Table(
+                id=ids(),
+                source=source,
+                confidence=0.4,
+                number=c.number,
+                caption=c.text,
+                structure_detected=False,
+            )
+        case "list":
+            return ListBlock(id=ids(), ordered=c.ordered, items=c.items, **common)
+        case "footnote":
+            return Footnote(id=ids(), marker=c.marker, text=c.text, **common)
+        case "equation":
+            return Equation(id=ids(), number=c.number, text=c.text, spoken=speak(c.text), **common)
+        case "equation_number" if isinstance(previous, Equation) and previous.number is None:
+            previous.number = c.number
+            previous.source.extend(source)
+            return None
+        case _:
+            meta_id = ids()
+            meta[meta_id] = _Meta(size=c.block.size, page=n)
+            return Paragraph(id=meta_id, text=c.text, **common)
+
+
+# --- 6. Structural repairs ---------------------------------------------------------
+
+
+def _merge_continuations(nodes: list[Node]) -> list[Node]:
+    """Join a paragraph that was cut by a column or page break.
+
+    The previous paragraph must not end a sentence and the next must start in
+    lowercase. If a page marker sits between the two halves, it moves after
+    the joined paragraph, so page markers never split a sentence.
+    """
+    out: list[Node] = []
+    for node in nodes:
+        if isinstance(node, Paragraph):
+            prev_index = _previous_paragraph_index(out)
+            if prev_index is not None:
+                prev = out[prev_index]
+                assert isinstance(prev, Paragraph)
+                if _continues(prev.text, node.text):
+                    prev.text = join_lines([prev.text, node.text])
+                    prev.source.extend(node.source)
+                    prev.confidence = min(prev.confidence, node.confidence)
+                    # Page markers that sat between the halves now follow the paragraph.
+                    _move_after(out, prev_index, len(out) - prev_index - 1)
+                    continue
+        out.append(node)
+    return out
+
+
+def _previous_paragraph_index(nodes: list[Node]) -> int | None:
+    """Index of the last paragraph, if only page markers follow it."""
+    for i in range(len(nodes) - 1, -1, -1):
+        if isinstance(nodes[i], PageMarker):
+            continue
+        return i if isinstance(nodes[i], Paragraph) else None
+    return None
+
+
+def _move_after(nodes: list[Node], index: int, count: int) -> None:
+    """Move nodes[index] to after the ``count`` nodes that follow it."""
+    if count:
+        node = nodes.pop(index)
+        nodes.insert(index + count, node)
+
+
+def _continues(previous: str, current: str) -> bool:
+    return (
+        bool(previous)
+        and bool(current)
+        and not _TERMINAL.search(previous)
+        and (current[0].islower() or previous.endswith("-"))
+    )
+
+
+def _merge_lists(nodes: list[Node]) -> list[Node]:
+    out: list[Node] = []
+    for node in nodes:
+        prev = out[-1] if out else None
+        if (
+            isinstance(node, ListBlock)
+            and isinstance(prev, ListBlock)
+            and prev.ordered == node.ordered
+            and prev.role == node.role
+        ):
+            prev.items.extend(node.items)
+            prev.source.extend(node.source)
+            prev.confidence = max(prev.confidence, node.confidence)
+            continue
+        out.append(node)
+    return out
+
+
+def _build_references(nodes: list[Node], ids: _Ids) -> list[Node]:
+    """Turn everything under a "References" heading into one list of references."""
+    out: list[Node] = []
+    collecting: ListBlock | None = None
+    for node in nodes:
+        if isinstance(node, Heading):
+            collecting = None
+            out.append(node)
+            if _REFERENCES.match(node.text):
+                collecting = ListBlock(id=ids(), role="references", items=[], confidence=0.8)
+                out.append(collecting)
+            continue
+        if collecting is not None and isinstance(node, Paragraph | ListBlock):
+            texts = [node.text] if isinstance(node, Paragraph) else node.items
+            for text in texts:
+                entries = [e.strip() for e in _REFERENCE_START.split(text) if e.strip()]
+                if collecting.items and entries and not entries[0].startswith("["):
+                    # A reference that continued into a new block or column.
+                    collecting.items[-1] = join_lines([collecting.items[-1], entries.pop(0)])
+                collecting.items.extend(entries)
+            collecting.source.extend(node.source)
+            continue
+        out.append(node)
+    return [n for n in out if not (isinstance(n, ListBlock) and not n.items)]
+
+
+def _mark_abstract_and_authors(
+    nodes: list[Node], ids: _Ids, meta: dict[str, _Meta], *, title_from_page: bool
+) -> list[Node]:
+    out: list[Node] = []
+    seen_heading = False
+    expect_abstract = False
+    for node in nodes:
+        if isinstance(node, Heading):
+            seen_heading = True
+            expect_abstract = node.text.lower() == "abstract"
+            out.append(node)
+            continue
+
+        if isinstance(node, Paragraph):
+            match = re.match(r"^abstract\s*[.:—–-]?\s*", node.text, re.I)
+            if match and len(node.text) > match.end() + 20:
+                # "Abstract. We study..." -> a real heading plus the abstract text.
+                heading_id = ids()
+                meta[heading_id] = _Meta(page=meta.get(node.id, _Meta()).page)
+                out.append(
+                    Heading(id=heading_id, level=2, text="Abstract", source=list(node.source))
+                )
+                node.text = node.text[match.end() :]
+                node.role = "abstract"
+                seen_heading = True
+            elif expect_abstract:
+                node.role = "abstract"
+            elif (
+                title_from_page
+                and not seen_heading
+                and meta.get(node.id, _Meta()).page == 1
+                and len(node.text.split()) <= 40
+            ):
+                node.role = "authors"
+        if not isinstance(node, PageMarker):
+            expect_abstract = expect_abstract and isinstance(node, Paragraph)
+        out.append(node)
+    return out
+
+
+def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
+    """Give every heading a level from 2 to 6 (level 1 is the document title).
+
+    * Numbered headings: "2" -> 2, "2.1" -> 3, "2.1.4" -> 4.
+    * Well-known unnumbered sections (Abstract, References) -> 2.
+    * Other unnumbered headings: the level used by numbered headings of the same
+      font size, otherwise ranked by font size.
+    * Finally, a heading may go at most one level deeper than the one before it.
+
+    Returns how many headings were changed by that last rule.
+    """
+    headings = [n for n in nodes if isinstance(n, Heading)]
+    size_levels: dict[float, Counter[int]] = {}
+    for h in headings:
+        m = meta.get(h.id, _Meta())
+        if m.depth is not None:
+            size_levels.setdefault(m.size, Counter())[min(6, m.depth + 1)] += 1
+
+    other_sizes = sorted(
+        {meta.get(h.id, _Meta()).size for h in headings if meta.get(h.id, _Meta()).depth is None}
+        - set(size_levels),
+        reverse=True,
+    )
+
+    for h in headings:
+        m = meta.get(h.id, _Meta())
+        if m.depth is not None:
+            h.level = min(6, m.depth + 1)
+        elif KNOWN_SECTIONS.match(h.text):
+            h.level = 2
+        elif m.size in size_levels:
+            h.level = size_levels[m.size].most_common(1)[0][0]
+        else:
+            h.level = min(6, 2 + other_sizes.index(m.size)) if m.size in other_sizes else 2
+
+    fixes = 0
+    previous = 1
+    for h in headings:
+        if h.level > previous + 1:
+            h.level = previous + 1
+            fixes += 1
+        previous = h.level
+    return fixes
