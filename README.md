@@ -18,14 +18,15 @@ make setup   # install the API (Python venv) and the web app (npm)
 make dev     # API on http://localhost:8000, reader on http://localhost:3000
 ```
 
-Open **http://localhost:3000**, choose a PDF, and select **Convert document**.
+Open **http://localhost:3000**, choose a document (PDF, EPUB, MOBI, FB2, XPS or
+plain text), and select **Open in AccessLayer**.
 When it's ready, select **Open the document**. (Port 8000 is the API the app talks
 to; opening it in a browser only shows a short "this is the API" page.)
 
 Other commands: `make test` (all tests, including browser accessibility checks),
 `make lint`, `make bench` (score the pipeline), `make help`.
 
-### Optional: AI figure descriptions
+### Optional: AI help (explanations, questions, figure descriptions)
 
 Off by default. To turn it on, copy `.env.example` to `.env` and set:
 
@@ -33,10 +34,16 @@ Off by default. To turn it on, copy `.env.example` to `.env` and set:
 ACCESSLAYER_MODEL_PROVIDER=anthropic
 ```
 
-For credentials, run `ant auth login` (or set `ANTHROPIC_API_KEY`). Uploaders
-then see a checkbox, unchecked by default, to describe figures and equations
-with Claude. Only images of individual figures and equations, plus nearby text,
-are sent. See [docs/privacy.md](docs/privacy.md).
+For credentials, run `ant auth login` (or set `ANTHROPIC_API_KEY`). Then:
+
+- In the reader, **Explain** rewrites any passage, figure or table at the
+  reading level you pick (Grade 1, Grade 5, High school, University), and
+  **Ask** answers questions about the document, optionally checking the web
+  (turn that off with `ACCESSLAYER_AI_WEB_SEARCH=false`).
+- Uploaders see a checkbox, unchecked by default, to describe figures and
+  equations with Claude while the document is processed.
+
+What is sent for each feature is listed in [docs/privacy.md](docs/privacy.md).
 
 ### Optional: scanned PDFs
 
@@ -71,6 +78,19 @@ Progress against the [semester definition of done](#49-semester-definition-of-do
 | 3 | Observe job failures and latency | Partly: per-stage timings and JSON logs; no metrics dashboard yet |
 | 4 | Retry failed jobs safely | ✅ Automatic backoff for transient errors; manual retry |
 | 5 | Deploy reproducibly | Not yet: CI runs; deployment config to come |
+
+Beyond the plan, the reader is also a place to study:
+
+- **Highlights and notes** on any words (select them, or use the ••• button
+  beside a paragraph), saved with the document and exportable as Markdown.
+- **Figures drawn from the PDF itself** (vector SVG or the embedded image),
+  sharp at any zoom, with a zoomable full-screen view.
+- **Tables you can work with:** sort columns, see totals and averages,
+  download as CSV, send a column to the workspace.
+- **Workspace:** a scratchpad that calculates line by line (variables, units,
+  statistics), saved per document in the browser.
+- **Books and other text:** EPUB, MOBI, FB2, XPS and plain text are laid out
+  and read through the same pipeline.
 
 Known limits are listed in [docs/accessibility.md](docs/accessibility.md#known-gaps-v01).
 The AI path is tested with a fake model; check it with real credentials before relying on it.

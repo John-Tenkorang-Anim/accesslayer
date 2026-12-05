@@ -32,6 +32,10 @@ export default async function DocumentPage({ params }: Props) {
   if (detail.status !== "READY") {
     return <ProcessingStatus initial={detail} />;
   }
-  const ir = await server.semantic(id);
-  return <Reader detail={detail} ir={ir} />;
+  const [ir, config, annotations] = await Promise.all([
+    server.semantic(id),
+    server.config().catch(() => null),
+    server.annotations(id).catch(() => []),
+  ]);
+  return <Reader detail={detail} ir={ir} config={config} annotations={annotations} />;
 }

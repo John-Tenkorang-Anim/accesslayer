@@ -13,6 +13,8 @@ import { useRef, useState } from "react";
 
 import { ApiError, type ServerConfig, browser } from "@/lib/api";
 
+const ACCEPTED = /\.(pdf|epub|mobi|fb2|xps|txt)$/i;
+
 export function UploadForm({ config }: { config: ServerConfig | null }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -30,9 +32,10 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
   }
 
   function validate(selected: File | null): string {
-    if (!selected) return "Choose a PDF file first.";
-    const isPdf = selected.type === "application/pdf" || /\.pdf$/i.test(selected.name);
-    if (!isPdf) return `“${selected.name}” is not a PDF. Choose a file that ends in .pdf.`;
+    if (!selected) return "Choose a file first.";
+    if (!ACCEPTED.test(selected.name) && selected.type !== "application/pdf") {
+      return `AccessLayer can’t read “${selected.name}”. Choose a PDF, EPUB, MOBI, FB2, XPS or text file.`;
+    }
     if (selected.size > maxMb * 1024 * 1024) {
       return `“${selected.name}” is larger than ${maxMb} MB, the upload limit.`;
     }
@@ -77,7 +80,9 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
 
   return (
     <form onSubmit={submit} noValidate aria-labelledby="upload-heading">
-      <h2 id="upload-heading">Convert a PDF</h2>
+      <h2 id="upload-heading" className="visually-hidden">
+        Add a document
+      </h2>
       <div
         className="dropzone"
         data-dragging={dragging}
@@ -89,20 +94,21 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
         onDrop={onDrop}
       >
         <label htmlFor="file" className="dropzone-title">
-          Choose an academic PDF
+          Choose a document
         </label>
         <input
           ref={inputRef}
           id="file"
           name="file"
           type="file"
-          accept="application/pdf,.pdf"
+          accept=".pdf,.epub,.mobi,.fb2,.xps,.txt,application/pdf,application/epub+zip,text/plain"
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
           onChange={(e) => choose(e.target.files?.[0] ?? null)}
         />
         <p id="file-hint" className="hint">
-          Up to {maxMb} MB and {config?.max_pages ?? 400} pages. You can also drag a file here.
+          PDF, EPUB, MOBI, FB2, XPS or plain text, up to {maxMb} MB. You can also drop a file
+          here.
         </p>
         {file && (
           <p className="selected-file">
@@ -133,7 +139,7 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
 
       <div className="upload-actions">
         <button type="submit" aria-disabled={uploading}>
-          {uploading ? "Uploading…" : "Convert document"}
+          {uploading ? "Uploading…" : "Open in AccessLayer"}
         </button>
       </div>
 

@@ -41,11 +41,11 @@ export const PREFERENCES: Preference[] = [
     key: "font",
     label: "Font",
     options: [
-      { value: "sans", label: "Sans-serif" },
-      { value: "serif", label: "Serif" },
+      { value: "serif", label: "Book (serif)" },
+      { value: "sans", label: "Clean (sans-serif)" },
       { value: "wide", label: "Wide letters (Verdana)" },
     ],
-    defaultValue: "sans",
+    defaultValue: "serif",
   },
   {
     key: "theme",
@@ -61,12 +61,13 @@ export const PREFERENCES: Preference[] = [
   },
   {
     key: "width",
-    label: "Line length",
-    hint: "Shorter lines can be easier to track.",
+    label: "Page width",
+    hint: "Shorter lines are easier to track; wider pages show more at once.",
     options: [
-      { value: "narrow", label: "Short" },
-      { value: "medium", label: "Medium" },
-      { value: "wide", label: "Long" },
+      { value: "narrow", label: "Narrow" },
+      { value: "medium", label: "Comfortable" },
+      { value: "wide", label: "Wide" },
+      { value: "full", label: "Full width" },
     ],
     defaultValue: "medium",
   },

@@ -53,8 +53,19 @@ never flashes in the wrong style.
 disabled. Wide tables scroll inside a focusable, labeled region (WCAG 1.4.10
 allows two-dimensional scrolling for data tables).
 
-**Motion.** The only animation (the current-stage pulse) is off when the OS
-asks for reduced motion or the setting is on.
+**Motion and transparency.** Animations (the stage spinner, panels sliding
+in) are off when the OS asks for reduced motion or the setting is on. Frosted
+bars become solid when the OS asks for reduced transparency.
+
+**Study tools without a mouse.** Selecting text shows a toolbar, but every
+action in it (highlight, note, explain, ask, copy) is also in the ••• menu
+beside each paragraph, which is a real button with a list of buttons. The
+study panel uses the ARIA tabs pattern; results of actions ("Highlighted.",
+"Copied.") are announced through a polite live region. Highlights are
+underlined as well as colored, so they don't rely on color alone.
+
+**Workspace.** Each answer is a list item tied to its line ("Line 3, people *
+share: 13153.6"), so screen-reader users hear which line produced it.
 
 **Windows High Contrast.** `forced-colors` styles keep borders and focus
 visible.
@@ -114,3 +125,7 @@ ones before adding features.
 - Footnotes appear where they sit on the page, not linked from their reference marks.
 - Inline math inside paragraphs is not detected; only display equations are.
 - Tables are only recovered when PyMuPDF's table finder detects them (ruled tables work best).
+- Highlighting part of a paragraph needs a text selection (mouse, touch or
+  Shift+arrows in caret browsing); the ••• menu highlights the whole paragraph.
+- Vector figures are drawn as SVG with the PDF's own text; the words inside
+  them are listed under "Words in the figure", not read inside the image.

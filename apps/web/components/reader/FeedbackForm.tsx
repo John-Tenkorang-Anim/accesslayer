@@ -75,7 +75,9 @@ export function FeedbackForm({
 
   return (
     <details className="feedback">
-      <summary>Give feedback on this {what}</summary>
+      <summary>
+        Report a problem<span className="visually-hidden"> with this {what}</span>
+      </summary>
       {status?.kind === "ok" ? (
         <p role="status">{status.text}</p>
       ) : (

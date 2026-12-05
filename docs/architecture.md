@@ -97,6 +97,20 @@ pipeline ─▶ AIEnricher ─▶ ModelGateway ─▶ ModelProvider (AnthropicPr
   a prompt, bump the version: old outputs stay traceable and the cache won't
   serve stale answers.
 
+### Study help in the reader
+
+```
+reader ─▶ POST /documents/{id}/explain ─▶ ModelGateway.explain ─▶ provider (cached by passage + level)
+reader ─▶ POST /documents/{id}/ask     ─▶ ModelGateway.ask     ─▶ provider (+ optional web search; never cached)
+```
+
+- The reader picks the passage; the server takes its text and the
+  surrounding section from the IR, so prompts are built from what the
+  pipeline extracted, not from what a client sends.
+- Highlights and notes (`/documents/{id}/annotations`) are anchored to a node
+  id plus character offsets in that node's text; the quote is read from the IR.
+- Both responses are structured (Pydantic) and shown labeled as AI-written.
+
 ## Reliability
 
 | Failure | Handling |

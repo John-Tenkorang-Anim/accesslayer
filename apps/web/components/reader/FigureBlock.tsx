@@ -1,68 +1,70 @@
+import { figureUrl, sourcePageHref } from "@/lib/api";
 import type { FigureNode } from "@/lib/ir";
 
+import { AskButton, ExplainButton } from "./BlockActions";
 import { FeedbackForm } from "./FeedbackForm";
+import { FigureImage } from "./FigureImage";
 import { blockLabel, captionBody } from "./labels";
-import { AiContent, ViewOriginal } from "./shared";
+import { AiContent } from "./shared";
 
 /**
- * A figure: caption (exact, from the PDF), then the AI description if the
- * uploader asked for one, then the text printed inside the figure, then the
- * original image. The order puts the most useful, most trustworthy text first.
+ * A figure, presented the way a well-made book presents one: the figure
+ * itself, large, then its caption. The image is the real figure (vector SVG or
+ * the original picture), not a screenshot of the page.
+ *
+ * Under it, quietly: an AI description if one was made, the words printed
+ * inside the figure, and actions (explain, ask, original page, report).
  */
 export function FigureBlock({ node, documentId }: { node: FigureNode; documentId: string }) {
   const label = blockLabel(node);
   const caption = captionBody(node.caption);
   const captionId = `${node.id}-caption`;
+  const source = node.source[0];
+  const alt = node.description?.text ?? `${label}. The caption below describes it.`;
 
   return (
-    <figure id={node.id} className="block" aria-labelledby={captionId}>
+    <figure id={node.id} className="figure" aria-labelledby={captionId}>
+      {node.region_detected ? (
+        <FigureImage src={figureUrl(documentId, node.id)} alt={alt} label={label} />
+      ) : (
+        <p className="figure-missing">
+          The figure itself could not be separated from the page.{" "}
+          {source && <a href={sourcePageHref(documentId, source)}>See it on page {source.page}</a>}
+        </p>
+      )}
+
       <figcaption id={captionId}>
-        <span className="block-label">{label}</span>
-        {caption ?? "No caption was found for this figure."}
+        <span className="figure-label">{label}.</span> {caption ?? "No caption."}
       </figcaption>
 
-      {node.description ? (
+      {node.description && (
         <AiContent generated={node.description}>
           <p>{node.description.text}</p>
           {node.description.detail && (
             <details>
-              <summary>Detailed description</summary>
+              <summary>Full description</summary>
               <p>{node.description.detail}</p>
             </details>
           )}
         </AiContent>
-      ) : (
-        !caption && (
-          <p className="hint">
-            There is no description of this figure. Use “View original figure” below.
-          </p>
-        )
       )}
 
-      {node.labels.length > 0 && (
-        <details>
-          <summary>Text printed inside the figure</summary>
-          <ul>
-            {node.labels.map((text, i) => (
-              <li key={i}>{text}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      {!node.region_detected && (
-        <p className="hint">
-          AccessLayer found this caption but could not locate the figure itself, so “View
-          original” shows the whole page.
-        </p>
-      )}
-      <ViewOriginal
-        documentId={documentId}
-        source={node.source[0]}
-        what="figure"
-        wholePage={!node.region_detected}
-      />
-      <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
+      <div className="block-actions">
+        <ExplainButton nodeId={node.id} />
+        <AskButton nodeId={node.id} />
+        {node.labels.length > 0 && (
+          <details className="inline-details">
+            <summary>Words in the figure</summary>
+            <p className="figure-words">{node.labels.join(" · ")}</p>
+          </details>
+        )}
+        {source && (
+          <a className="text-button" href={sourcePageHref(documentId, source)}>
+            Original page {source.page}
+          </a>
+        )}
+        <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
+      </div>
     </figure>
   );
 }

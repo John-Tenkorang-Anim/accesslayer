@@ -24,11 +24,14 @@ export default async function HomePage() {
 
   return (
     <main id="main" className="page" tabIndex={-1}>
-      <h1>Read academic PDFs your way</h1>
-      <p className="lead">
-        AccessLayer rebuilds a PDF as a web page you can navigate by headings, read in the right
-        order, and adjust to suit you. The original is always one step away.
-      </p>
+      <section className="hero" aria-labelledby="page-title">
+        <h1 id="page-title">Read anything, your way.</h1>
+        <p className="lead">
+          Papers, books, stories, reports. AccessLayer turns a PDF, e-book or text file into a
+          calm page you can read in the right order, highlight, take notes on, calculate with,
+          and ask questions about, explained as simply as you need.
+        </p>
+      </section>
 
       {apiError ? (
         <div className="message message-error" role="alert">
@@ -44,9 +47,9 @@ export default async function HomePage() {
           Your documents
         </h2>
         {documents.length === 0 ? (
-          <p>No documents yet. Converted documents will appear here.</p>
+          <p className="hint">Nothing here yet. Your documents will appear here.</p>
         ) : (
-          <ul className="document-list">
+          <ul className="document-list" role="list">
             {documents.map((doc) => {
               const name = doc.title || doc.filename;
               return (

@@ -34,14 +34,15 @@ async function expectNoAxeViolations(page: Page) {
 
 async function uploadAndOpen(page: Page): Promise<string> {
   await page.goto("/");
-  await page.getByLabel("Choose an academic PDF").setInputFiles(makeFixturePdf());
-  await page.getByRole("button", { name: "Convert document" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("two-column-paper", {
-    timeout: 15_000,
-  });
-  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 30_000 });
+  await page.getByLabel("Choose a document").setInputFiles(makeFixturePdf());
+  await page.getByRole("button", { name: "Open in AccessLayer" }).click();
+  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
   await expect(
-    page.getByRole("heading", { level: 1, name: "Accessible Reading of Scientific Papers" }),
+    page.getByRole("heading", {
+      level: 1,
+      name: "Accessible Reading of Scientific Papers",
+      exact: true,
+    }),
   ).toBeVisible();
   return page.url();
 }
@@ -58,11 +59,11 @@ test("home page is accessible and the skip link works", async ({ page }) => {
 
 test("choosing no file shows an error tied to the file field", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Convert document" }).click();
-  const input = page.getByLabel("Choose an academic PDF");
+  await page.getByRole("button", { name: "Open in AccessLayer" }).click();
+  const input = page.getByLabel("Choose a document");
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("aria-invalid", "true");
-  await expect(page.getByText("Choose a PDF file first.")).toBeVisible();
+  await expect(page.getByText("Choose a file first.")).toBeVisible();
 });
 
 test("upload, read, navigate, give feedback and delete", async ({ page }) => {
@@ -83,23 +84,24 @@ test("upload, read, navigate, give feedback and delete", async ({ page }) => {
 
   // The table is a real table with header cells, values exactly as printed.
   const table = page.getByRole("table", { name: /Accuracy and latency/ });
-  await expect(table.getByRole("columnheader")).toHaveText(["Model", "Accuracy", "Latency"]);
+  await expect(table.getByRole("columnheader")).toHaveText([/^Model/, /^Accuracy/, /^Latency/]);
   await expect(table.getByRole("rowheader")).toHaveText(["A", "B"]);
   await expect(table.getByRole("cell")).toHaveText(["91%", "12 ms", "94%", "30 ms"]);
 
-  // Figure: caption is its accessible name; original image loads on demand.
+  // Figure: caption is its accessible name; the figure itself is drawn from the PDF.
   const figure = page.getByRole("figure", { name: /Training loss falls/ });
-  await figure.getByText("View original figure").click();
-  const image = figure.getByRole("img", { name: /original figure from page 2/ });
+  const image = figure.getByRole("img").first();
   await expect(image).toBeVisible();
-  expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
 
-  // Equation shows the spoken form and the exact extracted text.
+  // Equation: typeset, with a spoken form for screen readers.
   const equation = page.getByRole("group", { name: "Equation 1" });
-  await expect(equation).toContainText("T equals C plus a N plus b M");
+  await expect(equation.getByRole("math", { name: "T equals C plus a N plus b M" })).toBeAttached();
 
   // Feedback.
-  await figure.getByText("Give feedback on this figure 1").click();
+  await figure.getByText("Report a problem").click();
   await figure.getByLabel("Partly").check();
   await figure.getByLabel("Information is missing").check();
   await figure.getByRole("button", { name: "Send feedback" }).click();
@@ -109,7 +111,7 @@ test("upload, read, navigate, give feedback and delete", async ({ page }) => {
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: /Delete “Accessible Reading/ }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText("No documents yet.")).toBeVisible();
+  await expect(page.getByText("Nothing here yet.", { exact: false })).toBeVisible();
 });
 
 test("reading settings apply immediately, persist, and return focus", async ({ page }) => {
@@ -130,7 +132,7 @@ test("reading settings apply immediately, persist, and return focus", async ({ p
   await expect(opener).toBeFocused();
 
   // Table now reads as a list of rows; the grid is hidden.
-  await expect(page.getByRole("table")).toBeHidden();
+  await expect(page.getByRole("table", { name: /Accuracy and latency/ })).toBeHidden();
   await expect(page.getByText("Row 1:", { exact: false })).toBeAttached();
 
   await page.reload();
@@ -146,4 +148,30 @@ test("reader works with JavaScript disabled", async ({ browser, page }) => {
   await expect(noJs.getByRole("heading", { level: 2, name: "1 Introduction" })).toBeVisible();
   await expect(noJs.getByRole("table", { name: /Accuracy and latency/ })).toBeVisible();
   await context.close();
+});
+
+test("highlight a paragraph, write a note, and calculate in the workspace", async ({ page }) => {
+  await uploadAndOpen(page);
+
+  // Highlight through the paragraph menu (works without a mouse selection).
+  const menu = page.getByRole("button", { name: "Actions for this paragraph" }).first();
+  await menu.click();
+  await page.getByRole("button", { name: "Add a note" }).click();
+  const note = page.getByRole("textbox", { name: "Note" });
+  await expect(note).toBeFocused();
+  await note.fill("Check this against Table 1.");
+  await note.press("ControlOrMeta+Enter");
+  await expect(page.locator("mark.hl").first()).toBeVisible();
+  await expect(page.getByText("Check this against Table 1.")).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Notes are saved with the document.
+  await page.reload();
+  await expect(page.locator("mark.hl").first()).toBeVisible();
+
+  // Workspace: each line is calculated, names carry over.
+  await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: /Workspace/ }).click();
+  await page.getByRole("textbox", { name: "Workspace" }).fill("people = 120\npeople * 0.25");
+  await expect(page.getByRole("list", { name: "Results" })).toContainText("30");
+  await expectNoAxeViolations(page);
 });

@@ -3,10 +3,11 @@
  */
 
 import { sourcePageHref } from "@/lib/api";
-import type { IRNode, SourceRef } from "@/lib/ir";
+import type { IRNode } from "@/lib/ir";
 
 import { EquationBlock } from "./EquationBlock";
 import { FigureBlock } from "./FigureBlock";
+import { Passage } from "./Passage";
 import { TableBlock } from "./TableBlock";
 
 export function NodeView({ node, documentId }: { node: IRNode; documentId: string }) {
@@ -15,7 +16,7 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
       const Tag = `h${Math.min(6, Math.max(2, node.level))}` as "h2";
       return (
         <Tag id={node.id}>
-          {node.number && <span>{node.number} </span>}
+          {node.number && <span className="heading-number">{node.number} </span>}
           {node.text}
         </Tag>
       );
@@ -23,12 +24,11 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
 
     case "paragraph":
       return (
-        <>
-          <p id={node.id} className={node.role === "body" ? undefined : node.role}>
-            {node.text}
-          </p>
-          <SourceLink documentId={documentId} source={node.source[0]} />
-        </>
+        <Passage
+          nodeId={node.id}
+          text={node.text}
+          className={node.role === "body" ? undefined : node.role}
+        />
       );
 
     case "list": {
@@ -64,21 +64,21 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
     case "page_marker":
       return (
         <p id={`page-${node.page}`} className="page-marker">
-          Page {node.page} of the original
+          <span>Page {node.page}</span>
         </p>
       );
 
     case "notice":
       return (
         <div id={node.id} className="notice" role="note">
-          <p>{node.text}</p>
-          {node.source[0] && (
-            <p>
+          <p>
+            {node.text}{" "}
+            {node.source[0] && (
               <a href={sourcePageHref(documentId, node.source[0])}>
-                View page {node.source[0].page} of the original
+                View page {node.source[0].page}
               </a>
-            </p>
-          )}
+            )}
+          </p>
         </div>
       );
 
@@ -89,13 +89,4 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
     case "equation":
       return <EquationBlock node={node} documentId={documentId} />;
   }
-}
-
-function SourceLink({ documentId, source }: { documentId: string; source?: SourceRef }) {
-  if (!source) return null;
-  return (
-    <a className="source-link" href={sourcePageHref(documentId, source)}>
-      Original: page {source.page}
-    </a>
-  );
 }

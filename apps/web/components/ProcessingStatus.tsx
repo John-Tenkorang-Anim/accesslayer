@@ -102,7 +102,7 @@ export function ProcessingStatus({ initial }: { initial: DocumentDetail }) {
 
       {detail.status === "READY" && (
         <div className="message message-success">
-          <p className="message-title">Your accessible version is ready.</p>
+          <p className="message-title">Your document is ready.</p>
           <p>
             <a className="button" href={`/documents/${detail.id}`}>
               Open the document
@@ -138,9 +138,10 @@ export function ProcessingStatus({ initial }: { initial: DocumentDetail }) {
         </div>
       )}
 
-      <h2>Progress</h2>
+      <h2 className="visually-hidden">Progress</h2>
       <ol className="stages">
-        {detail.stages.map((stage) => (
+        {/* Steps a document didn't need (e.g. reading scanned pages) are left out. */}
+        {detail.stages.filter((stage) => stage.state !== "skipped").map((stage) => (
           <li key={stage.key} data-state={stage.state}>
             <span className="stage-icon" aria-hidden="true">
               {STAGE_ICON[stage.state]}
@@ -148,7 +149,7 @@ export function ProcessingStatus({ initial }: { initial: DocumentDetail }) {
             <span>
               {stage.label}
               <span className="visually-hidden">: {STAGE_STATE_TEXT[stage.state]}</span>
-              {(stage.state === "skipped" || stage.state === "stopped") && (
+              {stage.state === "stopped" && (
                 <span aria-hidden="true" className="hint">
                   {" "}
                   ({STAGE_STATE_TEXT[stage.state]})

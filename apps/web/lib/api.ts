@@ -42,6 +42,7 @@ export type DocumentDetail = DocumentSummary & {
 export type ServerConfig = {
   ai_available: boolean;
   ai_provider: string | null;
+  web_search: boolean;
   max_upload_mb: number;
   max_pages: number;
 };
@@ -95,6 +96,12 @@ export const server = {
       undefined,
       SERVER_API_URL,
     ),
+  annotations: (id: string) =>
+    request<Annotation[]>(
+      `/documents/${encodeURIComponent(id)}/annotations`,
+      undefined,
+      SERVER_API_URL,
+    ),
 };
 
 // --- Browser-side (client components) ---------------------------------------------------
@@ -119,6 +126,71 @@ export const browser = {
     }),
 };
 
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+const docPath = (id: string) => `/documents/${encodeURIComponent(id)}`;
+
+/** The reader's own layer: highlights, notes, and AI help on demand. */
+export const study = {
+  createAnnotation: (id: string, body: NewAnnotation) =>
+    request<Annotation>(`${docPath(id)}/annotations`, json("POST", body)),
+  updateAnnotation: (id: string, annotationId: string, body: { note?: string | null; color?: HighlightColor }) =>
+    request<Annotation>(`${docPath(id)}/annotations/${annotationId}`, json("PATCH", body)),
+  deleteAnnotation: (id: string, annotationId: string) =>
+    request<void>(`${docPath(id)}/annotations/${annotationId}`, { method: "DELETE" }),
+  explain: (id: string, body: { level: ReadingLevel; node_id?: string; quote?: string }) =>
+    request<StudyResult<Explanation>>(`${docPath(id)}/explain`, json("POST", body)),
+  ask: (id: string, body: AskBody) =>
+    request<StudyResult<Answer>>(`${docPath(id)}/ask`, json("POST", body)),
+};
+
+export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";
+export type Annotation = {
+  id: string;
+  node_id: string;
+  start: number;
+  end: number;
+  quote: string;
+  color: HighlightColor;
+  note: string | null;
+  created_at: string;
+};
+export type NewAnnotation = Omit<Annotation, "id" | "created_at" | "note" | "color"> & {
+  color?: HighlightColor;
+  note?: string;
+};
+
+export type ReadingLevel = "grade1" | "grade5" | "high_school" | "university";
+export const READING_LEVELS: { value: ReadingLevel; label: string; hint: string }[] = [
+  { value: "grade1", label: "Grade 1", hint: "Like you’re 6" },
+  { value: "grade5", label: "Grade 5", hint: "Like you’re 10" },
+  { value: "high_school", label: "High school", hint: "Clear, few terms" },
+  { value: "university", label: "University", hint: "Terms explained" },
+];
+
+export type StudyResult<T> = {
+  output: T;
+  model: string;
+  prompt_version: string;
+  prediction_id: string;
+};
+export type Explanation = {
+  explanation: string;
+  key_terms: { term: string; meaning: string }[];
+};
+export type Answer = { text: string; sources: { title: string; url: string }[] };
+export type AskBody = {
+  question: string;
+  level: ReadingLevel;
+  node_id?: string;
+  quote?: string;
+  web_search: boolean;
+  history: { role: "user" | "assistant"; text: string }[];
+};
+
 export type FeedbackBody = {
   node_id: string;
   rating: "useful" | "partially" | "not_useful";
@@ -130,6 +202,11 @@ export type FeedbackBody = {
 
 export function originalPdfUrl(documentId: string): string {
   return `${PUBLIC_API_URL}/documents/${documentId}/original`;
+}
+
+/** The figure itself: SVG for drawings, the original file for pictures. */
+export function figureUrl(documentId: string, nodeId: string): string {
+  return `${PUBLIC_API_URL}/documents/${documentId}/figures/${nodeId}`;
 }
 
 /** URL of a rendered image of a page, or of one region of it. */
