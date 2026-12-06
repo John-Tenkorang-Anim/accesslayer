@@ -35,7 +35,8 @@ from accesslayer.pipeline.classify import body_font_name, body_font_size
 from accesslayer.pipeline.code import find_code, finish_code
 from accesslayer.pipeline.display_math import FontNames, find_display_math
 from accesslayer.pipeline.extract import extract_page, open_pdf, page_needs_ocr, try_ocr_textpage
-from accesslayer.pipeline.figures import detect_figures
+from accesslayer.pipeline.figure_text import read_image_text
+from accesslayer.pipeline.figures import FigureRegion, detect_figures
 from accesslayer.pipeline.primitives import PageContent
 from accesslayer.pipeline.tables import detect_tables
 
@@ -129,6 +130,7 @@ def run_pipeline(
         body_size = body_font_size(pages)
         body_font = body_font_name(pages)
         merge_drop_caps(pages, body_size)
+        unread = 0
         layouts = []
         font_names = FontNames()
         for page, content in zip(pdf, pages, strict=True):
@@ -153,6 +155,7 @@ def run_pipeline(
             figures = detect_figures(
                 content, exclude=claimed + [e.rect for e in equations], body_size=body_size
             )
+            unread += _read_pictures(page, content, figures)
             layouts.append(
                 PageLayout(
                     content=content, tables=tables, figures=figures, equations=equations, code=code
@@ -160,6 +163,16 @@ def run_pipeline(
             )
 
         finish_code([region for layout in layouts for region in layout.code])
+        if unread:
+            issues.append(
+                Issue(
+                    code="figure_text_not_read",
+                    severity="info",
+                    message=f"{unread} figure(s) are pictures. Any words drawn into them "
+                    "(a title, a legend, place names) are not listed, because text "
+                    "recognition is not installed on this server.",
+                )
+            )
 
         # --- SEMANTIC_PROCESSING ------------------------------------------------------
         progress.enter(JobState.SEMANTIC_PROCESSING)
@@ -206,6 +219,31 @@ def _ocr_pages(
                 "(OCR) and may contain recognition errors.",
             )
         )
+
+
+def _read_pictures(page: pymupdf.Page, content: PageContent, figures: list[FigureRegion]) -> int:
+    """Read the words drawn into figures that are pictures; count those left unread.
+
+    Only a figure that is mostly one embedded image and has almost no text of
+    its own is read: a vector chart's words are already real text.
+    """
+    unread = 0
+    for figure in figures:
+        if len(figure.labels) >= 2:
+            continue
+        pictured = sum(figure.rect.intersection_area(r) for r in content.image_rects)
+        if pictured < 0.6 * figure.rect.area:
+            continue
+        found = read_image_text(page, figure.rect)
+        if found is None:
+            figure.labels_from = "not_read"
+            unread += 1
+            continue
+        if found.lines:
+            figure.labels = [line.text for line in found.lines]
+            figure.labels_from = "ocr"
+            figure.title = found.title
+    return unread
 
 
 def _chart_areas(content: PageContent) -> list:

@@ -15,7 +15,7 @@ import { ArrowLeft, ArrowUpRight, FileText, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { FigureImage } from "@/features/reader/FigureImage";
-import { blockLabel, captionBody } from "@/features/reader/labels";
+import { blockLabel, figureCaption, figureWordsNote } from "@/features/reader/labels";
 import { figureUrl, sourcePageHref } from "@/lib/api";
 import type { FigureNode } from "@/lib/ir";
 import type { Mention } from "@/lib/mentions";
@@ -36,7 +36,7 @@ export function FigureExplorer({
   mediaType: string | null;
 }) {
   const label = blockLabel(figure);
-  const caption = captionBody(figure.caption);
+  const caption = figureCaption(figure);
   const source = figure.source[0];
   // A label made only of numbers ("12 14 16 18") is a row of tick values.
   const isNumbers = (l: string) => l.trim().split(/\s+/).every((t) => NUMBER.test(t));
@@ -126,12 +126,12 @@ export function FigureExplorer({
           <section className="card" aria-labelledby="elements-heading">
             <h2 id="elements-heading">Elements printed in the figure</h2>
             {figure.labels.length === 0 ? (
-              <p>No text was found inside this figure (it may be a picture, or a drawing with its words outlined).</p>
+              <p>{figureWordsNote(figure)}</p>
             ) : (
               <>
                 <p className="hint">
-                  Read from the PDF’s own text, so spelling and numbers are exact. Their roles
-                  (axis, legend, label) are sorted by form only: numbers apart from words.
+                  {figureWordsNote(figure)} Their roles (title, legend, label) are sorted by form
+                  only: numbers apart from words.
                 </p>
                 {words.length > 0 && (
                   <>

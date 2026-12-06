@@ -21,7 +21,7 @@ import { sourcePageHref } from "@/lib/api";
 import type { EquationNode, FigureNode, IRNode, TableNode } from "@/lib/ir";
 
 import { CopyButton } from "./CopyButton";
-import { blockLabel, captionBody } from "./labels";
+import { blockLabel, captionBody, figureWordsNote } from "./labels";
 import { useStudy } from "./StudyContext";
 
 export function BlockInsight() {
@@ -77,6 +77,13 @@ function FigureInsight({ node }: { node: FigureNode }) {
           {caption}
         </p>
       )}
+      {!caption && node.title && (
+        <p className="insight-caption">
+          <span className="field-label">Title printed in the figure: </span>
+          {node.title}
+        </p>
+      )}
+      {node.labels_from === "not_read" && <p className="hint">{figureWordsNote(node)}</p>}
 
       {description ? (
         <div className="ai-content">
@@ -122,6 +129,9 @@ function FigureInsight({ node }: { node: FigureNode }) {
       {node.labels.length > 0 && (
         <div>
           <h3 className="insight-label">Words printed in the figure</h3>
+          {node.labels_from === "ocr" && (
+            <p className="hint">Read from the picture by text recognition; check against the image.</p>
+          )}
           <ul className="token-list" role="list">
             {node.labels.slice(0, 40).map((label, i) => (
               <li key={i}>{label}</li>

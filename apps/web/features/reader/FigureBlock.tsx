@@ -8,7 +8,7 @@ import { AskButton, ExplainButton, InsightButton } from "./BlockActions";
 import { BlockMore } from "./BlockMore";
 import { FeedbackForm } from "./FeedbackForm";
 import { FigureImage } from "./FigureImage";
-import { blockLabel, captionBody } from "./labels";
+import { blockLabel, figureCaption } from "./labels";
 
 /**
  * A figure, presented the way a well-made book presents one: the figure
@@ -22,10 +22,12 @@ import { blockLabel, captionBody } from "./labels";
  */
 export function FigureBlock({ node, documentId }: { node: FigureNode; documentId: string }) {
   const label = blockLabel(node);
-  const caption = captionBody(node.caption);
+  const caption = figureCaption(node);
   const captionId = `${node.id}-caption`;
   const source = node.source[0];
-  const alt = node.description?.text ?? `${label}. The caption below describes it.`;
+  const alt =
+    node.description?.text ??
+    (!node.caption && node.title ? `${label}: ${node.title}.` : `${label}. The caption below describes it.`);
 
   return (
     <figure id={node.id} className="figure" aria-labelledby={captionId}>
@@ -74,6 +76,7 @@ export function FigureBlock({ node, documentId }: { node: FigureNode; documentId
             {node.labels.length > 0 && (
               <details className="inline-details">
                 <summary>Words in the figure</summary>
+                {node.labels_from === "ocr" && <p className="hint">Read by text recognition; may contain misreadings.</p>}
                 <p className="figure-words">{node.labels.join(" · ")}</p>
               </details>
             )}

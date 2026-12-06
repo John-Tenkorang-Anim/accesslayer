@@ -35,6 +35,10 @@ class FigureRegion:
     rect: Rect
     labels: list[str] = field(default_factory=list)
     label_blocks: list[TextBlock] = field(default_factory=list)
+    title: str | None = None
+    """A title printed inside the figure (read from a picture by OCR)."""
+    labels_from: str = "text"
+    """Where ``labels`` came from: "text" (the PDF's text), "ocr", or "not_read"."""
 
 
 def detect_figures(

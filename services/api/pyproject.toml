@@ -17,6 +17,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
 postgres = ["psycopg[binary]>=3.2"]
+# Reads the words drawn into figures that are pictures (titles, legends). Optional:
+# without it (or Tesseract), such figures say their words were not read.
+ocr = ["rapidocr>=3", "onnxruntime>=1.20"]
 
 [project.scripts]
 accesslayer-worker = "accesslayer.jobs.worker:main"

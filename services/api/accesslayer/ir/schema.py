@@ -126,6 +126,12 @@ class Figure(_Node):
     """False when only the caption was found; "view original" then shows the whole page."""
     labels: list[str] = Field(default_factory=list)
     """Text printed inside the figure (axis labels, legends), verbatim."""
+    labels_from: Literal["text", "ocr", "not_read"] = "text"
+    """Where ``labels`` came from: the PDF's own text (exact), text recognition on a
+    picture (may misread a letter), or nowhere: a picture whose words could not be
+    read because no OCR engine is installed."""
+    title: str | None = None
+    """The title printed inside the figure, when it is a picture with one (read by OCR)."""
     description: GeneratedText | None = None
 
 

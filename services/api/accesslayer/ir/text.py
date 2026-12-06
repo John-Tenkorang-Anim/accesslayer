@@ -35,7 +35,9 @@ def node_text(node: Node) -> str:
         case ListBlock():
             return "\n".join(node.items)
         case Figure():
-            parts = [node.caption or f"Figure {node.number or ''}".strip()]
+            parts = [node.caption or node.title or f"Figure {node.number or ''}".strip()]
+            if node.labels:
+                parts.append(f"(words in it: {' · '.join(node.labels)[:600]})")
             if node.description:
                 parts.append(f"(AI description: {node.description.text})")
             return " ".join(parts)

@@ -46,6 +46,10 @@ export type FigureNode = Base & {
   caption: string | null;
   region_detected: boolean;
   labels: string[];
+  /** Where `labels` came from: the PDF's text (exact), text recognition on a picture, or not read. */
+  labels_from?: "text" | "ocr" | "not_read";
+  /** The title printed inside a picture-figure, read by text recognition. */
+  title?: string | null;
   description: GeneratedText | null;
 };
 export type TableNode = Base & {

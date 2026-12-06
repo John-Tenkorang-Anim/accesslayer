@@ -104,6 +104,18 @@ The rules are about typesetting, not about any one paper:
   are named the same way, and an accent set above a letter is joined to it
   (v̄, not "¯v").
 
+### Words inside pictures
+
+A chart saved as an image carries its title, legend and labels as pixels.
+For a figure that is mostly one embedded picture with no text of its own,
+`figure_text.py` runs text recognition on this server (RapidOCR from the
+optional `ocr` extra, or Tesseract through PyMuPDF). The lines it reads become
+the figure's `labels` (`labels_from: "ocr"`), and large type at the top
+becomes its `title`, which names the figure when the document gives no
+caption. OCR can misread, so the reader always says the words were recognised,
+not copied. With no engine installed the figure is marked `labels_from:
+"not_read"` and a notice says so; nothing is guessed.
+
 ### Code is text you can run
 
 `code.py` finds listings: shaded or outlined panels whose lines are mostly in

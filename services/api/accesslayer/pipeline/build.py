@@ -525,6 +525,8 @@ def _node_for(
             number=item.caption.number if item.caption else None,
             caption=item.caption.text if item.caption else None,
             labels=item.figure.labels,
+            labels_from=item.figure.labels_from,  # type: ignore[arg-type]
+            title=item.figure.title,
         )
 
     if item.kind == "code":
