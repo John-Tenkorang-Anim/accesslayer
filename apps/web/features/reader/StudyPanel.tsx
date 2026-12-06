@@ -1,24 +1,27 @@
 "use client";
 
 /**
- * The study panel: Explain, Ask, Notes and Workspace.
+ * The context panel: Insights, Notes, Chat and Workspace.
  *
- * On wide screens it sits beside the text; on smaller screens it slides over
- * the page as a sheet. A dock at the bottom of the screen opens each tab.
- * Tabs follow the WAI-ARIA tabs pattern (arrow keys move between tabs).
+ * On wide screens it sits beside the text (and can be hidden); on smaller
+ * screens it slides over the page as a sheet, opened from the dock at the
+ * bottom of the screen. Tabs follow the WAI-ARIA tabs pattern (arrow keys
+ * move between tabs).
  */
 
+import { Calculator, Lightbulb, MessageSquare, NotebookPen, PanelRightClose } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { READING_LEVELS, type HighlightColor } from "@/lib/api";
 
+import { BlockInsight } from "./Insights";
 import { type PanelTab, useStudy } from "./StudyContext";
 import { Workspace } from "./Workspace";
 
 const TABS: { key: PanelTab; label: string }[] = [
-  { key: "explain", label: "Explain" },
-  { key: "ask", label: "Ask" },
+  { key: "insights", label: "Insights" },
   { key: "notes", label: "Notes" },
+  { key: "chat", label: "Chat" },
   { key: "workspace", label: "Workspace" },
 ];
 
@@ -81,15 +84,11 @@ export function StudyPanel() {
   return (
     <>
       {panelOpen && <div className="sheet-backdrop" onClick={closePanel} aria-hidden="true" />}
-      <aside
-        ref={panelRef}
-        className="study-panel"
-        data-open={panelOpen}
-        aria-label="Study panel"
-        hidden={!panelOpen}
-      >
+      {/* Visibility is CSS: beside the text on wide screens (unless hidden in
+          settings), a sheet on small ones only while open. */}
+      <aside ref={panelRef} className="study-panel" data-open={panelOpen} aria-label="Study panel" id="study-panel">
         <div className="panel-header">
-          <div className="segmented" role="tablist" aria-label="Study tools">
+          <div className="tabs" role="tablist" aria-label="Study tools">
             {TABS.map((t, i) => (
               <button
                 key={t.key}
@@ -113,11 +112,10 @@ export function StudyPanel() {
             type="button"
             className="icon-button"
             aria-label="Close study panel"
+            title="Hide panel"
             onClick={closePanel}
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
+            <PanelRightClose size={18} aria-hidden="true" />
           </button>
         </div>
         <div
@@ -126,8 +124,8 @@ export function StudyPanel() {
           aria-labelledby={`${baseId}-tab-${tab}`}
           className="panel-body"
         >
-          {tab === "explain" && <ExplainTab />}
-          {tab === "ask" && <AskTab />}
+          {tab === "insights" && <InsightsTab />}
+          {tab === "chat" && <AskTab />}
           {tab === "notes" && <NotesTab />}
           {tab === "workspace" && <Workspace />}
         </div>
@@ -136,7 +134,7 @@ export function StudyPanel() {
   );
 }
 
-// --- Explain -------------------------------------------------------------------------
+// --- Insights ------------------------------------------------------------------------
 
 export function LevelPicker() {
   const { level, setLevel } = useStudy();
@@ -174,19 +172,45 @@ function AiOff() {
   );
 }
 
-function ExplainTab() {
-  const { aiAvailable, aiProvider, explanations, explain } = useStudy();
-  if (!aiAvailable) return <AiOff />;
+function InsightsTab() {
+  const { aiAvailable, aiProvider, explanations, explain, selectedId, blocks } = useStudy();
+  const counts = Object.values(blocks).reduce<Record<string, number>>((acc, n) => {
+    acc[n.type] = (acc[n.type] ?? 0) + 1;
+    return acc;
+  }, {});
   return (
     <div className="stack">
-      <LevelPicker />
-      <button type="button" className="button button-tinted" onClick={() => explain(null)}>
-        Summarize the whole document
-      </button>
-      <p className="hint">
-        Or choose “Explain simply” on any paragraph, or select words and press Explain. The
-        text you choose is sent to {aiProvider ?? "the AI provider"}.
-      </p>
+      <BlockInsight />
+      {!selectedId && (
+        <div className="insight-intro">
+          <p className="empty-title">Understand any part of this document</p>
+          <p className="hint">
+            Choose <strong>Describe figure</strong> under a figure, or <strong>Details</strong>{" "}
+            under an equation or table, to see what it shows, where the text mentions it, and
+            where it came from.
+          </p>
+          {(counts.figure ?? 0) + (counts.table ?? 0) + (counts.equation ?? 0) > 0 && (
+            <p className="hint">
+              This document has {plural(counts.figure ?? 0, "figure")}, {plural(counts.table ?? 0, "table")}{" "}
+              and {plural(counts.equation ?? 0, "equation")}.
+            </p>
+          )}
+        </div>
+      )}
+      {!aiAvailable ? (
+        explanations.length === 0 && <AiOff />
+      ) : (
+        <>
+          <LevelPicker />
+          <button type="button" className="button button-tinted" onClick={() => explain(null)}>
+            Summarize the whole document
+          </button>
+          <p className="hint">
+            Or choose “Explain simply” on any paragraph, or select words and press Explain. The
+            text you choose is sent to {aiProvider ?? "the AI provider"}.
+          </p>
+        </>
+      )}
       {explanations.length === 0 ? null : (
         <ol className="result-list">
           {explanations.map((x) => (
@@ -238,6 +262,10 @@ function ExplainTab() {
   );
 }
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 function passageText(nodeId: string): string {
   if (typeof document === "undefined") return "";
   return document.querySelector(`[data-passage="${CSS.escape(nodeId)}"]`)?.textContent ?? "this passage";
@@ -247,7 +275,7 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-// --- Ask -------------------------------------------------------------------------------
+// --- Chat ------------------------------------------------------------------------------
 
 const SUGGESTIONS = [
   "What is this about, in one sentence?",
@@ -532,42 +560,15 @@ function NoteEditor({
 // --- Icons ---------------------------------------------------------------------------------
 
 function TabIcon({ tab }: { tab: PanelTab }) {
-  const common = {
-    viewBox: "0 0 24 24",
-    width: 22,
-    height: 22,
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.7,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
+  const props = { size: 20, "aria-hidden": true as const };
   switch (tab) {
-    case "explain":
-      return (
-        <svg {...common}>
-          <path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" />
-        </svg>
-      );
-    case "ask":
-      return (
-        <svg {...common}>
-          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z" />
-        </svg>
-      );
+    case "insights":
+      return <Lightbulb {...props} />;
+    case "chat":
+      return <MessageSquare {...props} />;
     case "notes":
-      return (
-        <svg {...common}>
-          <path d="M5 3.5h10l4 4V20.5H5zM15 3.5v4h4M8 12h8M8 15.5h5" />
-        </svg>
-      );
+      return <NotebookPen {...props} />;
     case "workspace":
-      return (
-        <svg {...common}>
-          <rect x="5" y="3" width="14" height="18" rx="2.5" />
-          <path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h3.5" />
-        </svg>
-      );
+      return <Calculator {...props} />;
   }
 }

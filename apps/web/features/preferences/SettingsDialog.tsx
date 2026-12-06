@@ -1,113 +1,58 @@
 "use client";
 
 /**
- * "Reading settings": a modal dialog with every reading preference.
+ * "Reading settings": the "aA" button in the top bar opens every reading
+ * preference in a modal dialog.
  *
  * Uses the native <dialog> element, which traps focus, closes on Escape and
- * is announced as a dialog by screen readers. Changes apply immediately so
- * people can see (and hear) the effect, and are saved in this browser only.
+ * is announced as a dialog by screen readers. Focus returns to the button.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { Type } from "lucide-react";
+import { useRef, useState } from "react";
 
-import { PREFERENCES, type Preferences, apply, defaults, load, save } from "@/lib/preferences";
+import { PreferencesForm } from "./PreferencesForm";
 
 export function SettingsDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
-  const [prefs, setPrefs] = useState<Preferences>(defaults);
-  const [status, setStatus] = useState("");
-
-  useEffect(() => setPrefs(load()), []);
-
-  function open() {
-    setPrefs(load());
-    setStatus("");
-    dialogRef.current?.showModal();
-  }
-
-  function close() {
-    dialogRef.current?.close();
-  }
-
-  function update(key: string, value: string) {
-    const next = { ...prefs, [key]: value };
-    setPrefs(next);
-    apply(next);
-    save(next);
-  }
-
-  function reset() {
-    const next = defaults();
-    setPrefs(next);
-    apply(next);
-    save(next);
-    setStatus("All settings are back to their defaults.");
-  }
+  // Mount the form only while open, so it always shows the saved values.
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         ref={openerRef}
         type="button"
-        className="button-secondary"
-        onClick={open}
+        className="icon-button"
         aria-haspopup="dialog"
+        aria-label="Reading settings"
+        title="Reading settings"
+        onClick={() => {
+          setOpen(true);
+          dialogRef.current?.showModal();
+        }}
       >
-        Reading settings
+        <Type size={18} aria-hidden="true" />
       </button>
       <dialog
         ref={dialogRef}
         className="settings"
         aria-labelledby="settings-title"
-        onClose={() => openerRef.current?.focus()}
+        onClose={() => {
+          setOpen(false);
+          openerRef.current?.focus();
+        }}
       >
         <div className="settings-header">
           <h2 id="settings-title">Reading settings</h2>
-          <button type="button" className="button-secondary" onClick={close}>
-            Close
+          <button type="button" className="button-outline button-small" onClick={() => dialogRef.current?.close()}>
+            Done
           </button>
         </div>
         <div className="settings-body">
-          <p className="hint">
-            Changes apply right away and are saved in this browser only.
-          </p>
-          <p className="preview-text">
-            Preview: Reading order can be recovered from the layout of the page.
-          </p>
-          {PREFERENCES.map((pref) => (
-            <fieldset key={pref.key}>
-              <legend>{pref.label}</legend>
-              {pref.hint && <p className="hint">{pref.hint}</p>}
-              {pref.options.map((option) => {
-                const id = `pref-${pref.key}-${option.value}`;
-                return (
-                  <div className="choice" key={option.value}>
-                    <input
-                      type="radio"
-                      id={id}
-                      name={pref.key}
-                      value={option.value}
-                      checked={prefs[pref.key] === option.value}
-                      onChange={() => update(pref.key, option.value)}
-                    />
-                    <label htmlFor={id}>{option.label}</label>
-                  </div>
-                );
-              })}
-            </fieldset>
-          ))}
-        </div>
-        <div className="settings-footer">
-          <button type="button" onClick={close}>
-            Done
-          </button>
-          <button type="button" className="button-secondary" onClick={reset}>
-            Reset to defaults
-          </button>
-          <p role="status" className="hint">
-            {status}
-          </p>
+          <p className="hint">Changes apply right away and are saved in this browser.</p>
+          {open && <PreferencesForm idPrefix="dlg" />}
         </div>
       </dialog>
     </>

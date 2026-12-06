@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AppShell } from "@/components/AppShell";
 import { pageImageUrl } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Original page" };
@@ -31,7 +32,8 @@ export default async function OriginalPage({ params, searchParams }: Props) {
     : undefined;
 
   return (
-    <main id="main" className="page page-view" tabIndex={-1}>
+    <AppShell current="documents">
+    <main id="main" className="page-main narrow page-view" tabIndex={-1}>
       <p>
         <Link href={`/documents/${id}`}>Back to the accessible version</Link>
       </p>
@@ -52,5 +54,6 @@ export default async function OriginalPage({ params, searchParams }: Props) {
       )}
       <img src={pageImageUrl(id, pageNumber)} alt={`Image of page ${pageNumber} of the PDF`} />
     </main>
+    </AppShell>
   );
 }

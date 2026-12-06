@@ -96,6 +96,19 @@ export const server = {
       undefined,
       SERVER_API_URL,
     ),
+  /** How a figure is served: "image/svg+xml" for drawings, an image type for pictures. */
+  figureType: async (id: string, nodeId: string): Promise<string | null> => {
+    try {
+      const res = await fetch(
+        `${SERVER_API_URL}/documents/${encodeURIComponent(id)}/figures/${encodeURIComponent(nodeId)}`,
+        { cache: "no-store" },
+      );
+      await res.body?.cancel();
+      return res.ok ? (res.headers.get("content-type") ?? null) : null;
+    } catch {
+      return null;
+    }
+  },
   annotations: (id: string) =>
     request<Annotation[]>(
       `/documents/${encodeURIComponent(id)}/annotations`,
@@ -114,6 +127,8 @@ export const browser = {
     return request<DocumentDetail>("/documents", { method: "POST", body: form });
   },
   document: (id: string) => request<DocumentDetail>(`/documents/${encodeURIComponent(id)}`),
+  /** Add the bundled sample paper (a generated example, labeled as one). */
+  example: () => request<DocumentDetail>("/documents/example", { method: "POST" }),
   retry: (id: string) =>
     request<DocumentDetail>(`/documents/${encodeURIComponent(id)}/retry`, { method: "POST" }),
   remove: (id: string) =>

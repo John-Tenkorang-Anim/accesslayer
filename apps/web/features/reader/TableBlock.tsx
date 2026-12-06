@@ -19,7 +19,7 @@ import { useMemo, useState } from "react";
 import { sourcePageHref } from "@/lib/api";
 import type { TableNode } from "@/lib/ir";
 
-import { AskButton, ExplainButton } from "./BlockActions";
+import { AskButton, ExplainButton, InsightButton } from "./BlockActions";
 import { BlockMore } from "./BlockMore";
 import { FeedbackForm } from "./FeedbackForm";
 import { blockLabel, captionBody } from "./labels";
@@ -174,7 +174,9 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
         </p>
       )}
 
-      <BlockMore label={label}>
+      <div className="block-toolbar">
+        <InsightButton nodeId={node.id} label="Details" />
+        <BlockMore label={label}>
         <ExplainButton nodeId={node.id} />
         <AskButton nodeId={node.id} />
         {numeric.length > 0 && (
@@ -236,7 +238,8 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
           </a>
         )}
         <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
-      </BlockMore>
+        </BlockMore>
+      </div>
     </figure>
   );
 }

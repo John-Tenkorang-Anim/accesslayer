@@ -8,6 +8,7 @@
  * the box is an extra convenience, not the only way.
  */
 
+import { FileUp } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -79,10 +80,8 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
   const describedBy = ["file-hint", error ? "file-error" : ""].filter(Boolean).join(" ");
 
   return (
+    // Labelled by the heading of the section it sits in (id "upload-heading").
     <form onSubmit={submit} noValidate aria-labelledby="upload-heading">
-      <h2 id="upload-heading" className="visually-hidden">
-        Add a document
-      </h2>
       <div
         className="dropzone"
         data-dragging={dragging}
@@ -93,6 +92,9 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
+        <span className="dropzone-icon" aria-hidden="true">
+          <FileUp size={26} />
+        </span>
         <label htmlFor="file" className="dropzone-title">
           Choose a document
         </label>

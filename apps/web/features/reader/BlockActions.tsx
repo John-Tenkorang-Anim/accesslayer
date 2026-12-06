@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The quiet row of actions under a figure, table or equation.
- * Shown as small text buttons, so the content stays the focus.
+ * Actions under a figure, table or equation.
  */
+
+import { Info, Sparkles } from "lucide-react";
 
 import { useOptionalStudy } from "./StudyContext";
 
@@ -29,10 +30,33 @@ export function AskButton({ nodeId }: { nodeId: string }) {
       className="text-button"
       onClick={() => {
         setAskFocus({ nodeId, quote: null });
-        openPanel("ask");
+        openPanel("chat");
       }}
     >
       Ask about it
+    </button>
+  );
+}
+
+/**
+ * Show this block in the Insights panel ("Describe figure", "Details").
+ * Pressed while its block is the one shown.
+ */
+export function InsightButton({ nodeId, label }: { nodeId: string; label: string }) {
+  const study = useOptionalStudy();
+  if (!study) return null;
+  const pressed = study.selectedId === nodeId && study.tab === "insights";
+  const Icon = label.startsWith("Describe") ? Sparkles : Info;
+  return (
+    <button
+      type="button"
+      className="tool-button insight-button"
+      aria-pressed={pressed}
+      aria-controls="study-panel"
+      onClick={() => study.select(pressed ? null : nodeId)}
+    >
+      <Icon size={16} aria-hidden="true" />
+      {label}
     </button>
   );
 }

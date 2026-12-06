@@ -1,0 +1,260 @@
+/*
+ * Design tokens, in the spirit of Apple's own apps.
+ *
+ * Neutral greys carry the interface; white carries the text. One restrained
+ * accent (Apple's system indigo) marks only what you can act on: links,
+ * primary buttons, the selected tab. Selection elsewhere is a soft grey, as
+ * in Finder. No tinted boxes, no gradients.
+ *
+ * Contrast (WCAG): text #1d1d1f on white 16.8:1; secondary #636366 on white
+ * 5.9:1 and on #f5f5f7 5.4:1; accent #5856d6 on white 5.6:1, and white on
+ * accent 5.6:1. Dark: white on accent #5e5ce6 5.1:1; links #8e8cff on #1c1c1e
+ * 5.6:1. Change a token here, not in a rule.
+ */
+
+:root {
+  --primary: #5856d6;
+  --primary-deep: #3634a3;
+  --primary-light: rgb(88 86 214 / 0.1);
+  --lavender: #f5f5f7;
+
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-2: #f5f5f7;
+  --surface-3: #e8e8ed;
+  --fill: rgb(120 120 128 / 0.12);
+  --fill-strong: rgb(120 120 128 / 0.2);
+  --text: #1d1d1f;
+  --muted: #636366;
+  --border: rgb(0 0 0 / 0.08);
+  --hairline: rgb(0 0 0 / 0.08);
+  --link: #5856d6;
+  --accent: #5856d6;
+  --accent-hover: #4b49c4;
+  --accent-text: #ffffff;
+  --accent-tint: rgb(88 86 214 / 0.1);
+  --accent-soft: #f5f5f7;
+  --focus: #5856d6;
+  --focus-halo: #ffffff;
+  --ai: #3634a3;
+  --ai-bg: #f5f5f7;
+  --ok: #1a7f37;
+  --ok-bg: rgb(52 199 89 / 0.12);
+  --warn: #8a5a00;
+  --warn-bg: rgb(255 159 10 / 0.12);
+  --error: #c4111b;
+  --error-bg: rgb(255 59 48 / 0.1);
+  --bar: rgb(255 255 255 / 0.92);
+  --material: rgb(246 246 248 / 0.82);
+  --paper: #ffffff;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.03), 0 6px 20px rgb(0 0 0 / 0.05);
+  --shadow-lg: 0 10px 30px rgb(0 0 0 / 0.1), 0 30px 80px rgb(0 0 0 / 0.12);
+
+  --hl-yellow: #ffe68a;
+  --hl-green: #c3f0c8;
+  --hl-blue: #c5e1ff;
+  --hl-pink: #ffd0e0;
+  --hl-purple: #e2d4ff;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Inter Variable",
+    "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui,
+    "Inter Variable", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter",
+    "Sitka Text", Cambria, Georgia, serif;
+  --font-wide: Verdana, Tahoma, "DejaVu Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-math: "STIX Two Math", "Cambria Math", "Latin Modern Math", ui-serif, Georgia, serif;
+  --font-body: var(--font-sans);
+
+  --reading-size: 1.125rem;
+  --leading: 1.65;
+  --paragraph-gap: 1.1em;
+  --letter-spacing: normal;
+  --word-spacing: normal;
+  --measure: 42rem;
+  --wide-measure: 54rem;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 18px;
+
+  --sidebar-width: 16rem;
+  --panel-width: 23rem;
+  --topbar-height: 3.25rem;
+
+  color-scheme: light;
+}
+
+/* Dark */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --primary: #7d7aff;
+    --primary-deep: #a5a3ff;
+    --primary-light: rgb(125 122 255 / 0.16);
+    --lavender: #1c1c1e;
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --surface-3: #3a3a3c;
+    --fill: rgb(120 120 128 / 0.24);
+    --fill-strong: rgb(120 120 128 / 0.36);
+    --text: #f5f5f7;
+    --muted: #a1a1a6;
+    --border: rgb(255 255 255 / 0.1);
+    --hairline: rgb(255 255 255 / 0.1);
+    --link: #8e8cff;
+    --accent: #5e5ce6;
+    --accent-hover: #6e6cf0;
+    --accent-text: #ffffff;
+    --accent-tint: rgb(125 122 255 / 0.18);
+    --accent-soft: #2c2c2e;
+    --focus: #8e8cff;
+    --focus-halo: #000000;
+    --ai: #a5a3ff;
+    --ai-bg: #2c2c2e;
+    --ok: #30d158;
+    --ok-bg: rgb(48 209 88 / 0.16);
+    --warn: #ffd60a;
+    --warn-bg: rgb(255 214 10 / 0.14);
+    --error: #ff6961;
+    --error-bg: rgb(255 69 58 / 0.16);
+    --bar: rgb(28 28 30 / 0.92);
+    --material: rgb(28 28 30 / 0.82);
+    --paper: #ffffff;
+    --shadow-sm: none;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 12px 40px rgb(0 0 0 / 0.6);
+    --hl-yellow: rgb(255 214 10 / 0.38);
+    --hl-green: rgb(48 209 88 / 0.35);
+    --hl-blue: rgb(10 132 255 / 0.4);
+    --hl-pink: rgb(255 55 95 / 0.35);
+    --hl-purple: rgb(191 90 242 / 0.38);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --primary: #7d7aff;
+  --primary-deep: #a5a3ff;
+  --primary-light: rgb(125 122 255 / 0.16);
+  --lavender: #1c1c1e;
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --surface-3: #3a3a3c;
+  --fill: rgb(120 120 128 / 0.24);
+  --fill-strong: rgb(120 120 128 / 0.36);
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --border: rgb(255 255 255 / 0.1);
+  --hairline: rgb(255 255 255 / 0.1);
+  --link: #8e8cff;
+  --accent: #5e5ce6;
+  --accent-hover: #6e6cf0;
+  --accent-text: #ffffff;
+  --accent-tint: rgb(125 122 255 / 0.18);
+  --accent-soft: #2c2c2e;
+  --focus: #8e8cff;
+  --focus-halo: #000000;
+  --ai: #a5a3ff;
+  --ai-bg: #2c2c2e;
+  --ok: #30d158;
+  --ok-bg: rgb(48 209 88 / 0.16);
+  --warn: #ffd60a;
+  --warn-bg: rgb(255 214 10 / 0.14);
+  --error: #ff6961;
+  --error-bg: rgb(255 69 58 / 0.16);
+  --bar: rgb(28 28 30 / 0.92);
+  --material: rgb(28 28 30 / 0.82);
+  --paper: #ffffff;
+  --shadow-sm: none;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 12px 40px rgb(0 0 0 / 0.6);
+  --hl-yellow: rgb(255 214 10 / 0.38);
+  --hl-green: rgb(48 209 88 / 0.35);
+  --hl-blue: rgb(10 132 255 / 0.4);
+  --hl-pink: rgb(255 55 95 / 0.35);
+  --hl-purple: rgb(191 90 242 / 0.38);
+  color-scheme: dark;
+}
+
+/* High contrast: black and white, yellow for actions, cyan for focus. */
+:root[data-theme="contrast"] {
+  --primary: #ffff00;
+  --primary-deep: #ffff00;
+  --primary-light: #000000;
+  --lavender: #000000;
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #000000;
+  --surface-3: #000000;
+  --text: #ffffff;
+  --muted: #ffffff;
+  --border: #ffffff;
+  --hairline: #ffffff;
+  --link: #ffff00;
+  --accent: #ffff00;
+  --accent-hover: #ffff00;
+  --accent-text: #000000;
+  --accent-tint: #000000;
+  --accent-soft: #000000;
+  --focus: #00ffff;
+  --focus-halo: #000000;
+  --ai: #ffffff;
+  --ai-bg: #000000;
+  --ok: #ffffff;
+  --ok-bg: #000000;
+  --warn: #ffffff;
+  --warn-bg: #000000;
+  --error: #ffffff;
+  --error-bg: #000000;
+  --bar: #000000;
+  --material: #000000;
+  --fill: #000000;
+  --fill-strong: #000000;
+  --paper: #ffffff;
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-lg: none;
+  --hl-yellow: #ffff00;
+  --hl-green: #00ff00;
+  --hl-blue: #00ffff;
+  --hl-pink: #ff80ff;
+  --hl-purple: #c0a0ff;
+  color-scheme: dark;
+}
+:root[data-theme="contrast"] mark.hl { color: #000000; }
+
+:root[data-theme="sepia"] {
+  --bg: #f8f1e3;
+  --surface: #fbf6ec;
+  --surface-2: #f1e7d4;
+  --surface-3: #e8dcc4;
+  --text: #2b2118;
+  --muted: #5d4c3a;
+  --border: #e0d3bb;
+  --hairline: #e0d3bb;
+  --bar: rgb(248 241 227 / 0.86);
+  --material: rgb(241 231 212 / 0.86);
+  --accent-soft: #f1e7d4;
+  --ai-bg: #f1e7d4;
+}
+
+/* Reading preferences (data attributes set by lib/preferences.ts) */
+:root[data-text-size="125"] { font-size: 125%; }
+:root[data-text-size="150"] { font-size: 150%; }
+:root[data-text-size="200"] { font-size: 200%; }
+:root[data-spacing="relaxed"] { --leading: 1.9; --paragraph-gap: 1.5em; --word-spacing: 0.06em; }
+:root[data-spacing="loose"] { --leading: 2.15; --paragraph-gap: 2em; --word-spacing: 0.14em; }
+:root[data-letter-spacing="wide"] { --letter-spacing: 0.03em; }
+:root[data-letter-spacing="wider"] { --letter-spacing: 0.07em; }
+:root[data-font="serif"] { --font-body: var(--font-serif); --reading-size: 1.1875rem; }
+:root[data-font="wide"] { --font-body: var(--font-wide); }
+:root[data-width="narrow"] { --measure: 34rem; --wide-measure: 44rem; }
+:root[data-width="wide"] { --measure: 56rem; --wide-measure: 68rem; }
+:root[data-width="full"] { --measure: 100%; --wide-measure: 100%; }
+:root[data-page-markers="hide"] .page-marker { display: none; }
+:root:not([data-tables="list"]) .table-list-view { display: none; }
+:root[data-tables="list"] .table-grid-view { display: none; }

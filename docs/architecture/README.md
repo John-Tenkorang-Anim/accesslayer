@@ -44,9 +44,9 @@ for other products) needs no new parsing.
 | Pipeline | `services/api/accesslayer/pipeline/` | PDF → IR. No database, no HTTP, no AI. |
 | Model gateway | `services/api/accesslayer/ai/` | The only code that calls a model. Caches, logs, isolates failures. |
 | Job queue | `services/api/accesslayer/jobs/` | Durable jobs, leases, retries, explicit states. |
-| API | `services/api/accesslayer/api/` | Upload, status, IR, page images, feedback, delete. |
+| API | `services/api/accesslayer/api/` | Upload, the labelled example document (`POST /documents/example`), status, IR, page images, feedback, delete. |
 | Storage | `services/api/accesslayer/storage.py` | Local files now; the `Storage` protocol allows S3/MinIO later. |
-| Reader | `apps/web/` | Renders the IR as semantic HTML; reading settings. |
+| Web app | `apps/web/` | Landing (`/`), workspace (`/workspace`), reader (`/documents/{id}/pages/{n}`), Visual Explorer (`/explorer`, `/documents/{id}/figures/{nodeId}`), reading preferences (`/preferences`). Code is grouped by feature under `apps/web/features/`; styles live in `apps/web/styles/`, one file per area, all colours from `tokens.css`. |
 | Evaluation | `services/api/accesslayer/evaluation/` | Scores the pipeline against annotated PDFs. |
 
 ## The pipeline, stage by stage

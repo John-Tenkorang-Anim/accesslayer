@@ -10,6 +10,7 @@
 export type Preference = {
   key: string;
   label: string;
+  group: (typeof PREFERENCE_GROUPS)[number];
   hint?: string;
   options: { value: string; label: string }[];
   defaultValue: string;
@@ -19,6 +20,7 @@ export const PREFERENCES: Preference[] = [
   {
     key: "textSize",
     label: "Text size",
+    group: "Text",
     options: [
       { value: "100", label: "Default" },
       { value: "125", label: "Large" },
@@ -28,8 +30,20 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "100",
   },
   {
+    key: "font",
+    label: "Font",
+    group: "Text",
+    options: [
+      { value: "sans", label: "Clean (system font)" },
+      { value: "serif", label: "Book (serif)" },
+      { value: "wide", label: "Wide letters (Verdana)" },
+    ],
+    defaultValue: "sans",
+  },
+  {
     key: "spacing",
     label: "Line spacing",
+    group: "Text",
     options: [
       { value: "normal", label: "Normal" },
       { value: "relaxed", label: "Relaxed" },
@@ -38,30 +52,20 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "normal",
   },
   {
-    key: "font",
-    label: "Font",
+    key: "letterSpacing",
+    label: "Letter spacing",
+    group: "Text",
     options: [
-      { value: "serif", label: "Book (serif)" },
-      { value: "sans", label: "Clean (sans-serif)" },
-      { value: "wide", label: "Wide letters (Verdana)" },
+      { value: "normal", label: "Standard" },
+      { value: "wide", label: "Wider" },
+      { value: "wider", label: "Widest" },
     ],
-    defaultValue: "serif",
-  },
-  {
-    key: "theme",
-    label: "Colors",
-    options: [
-      { value: "system", label: "Match my device" },
-      { value: "light", label: "Light" },
-      { value: "dark", label: "Dark" },
-      { value: "contrast", label: "High contrast" },
-      { value: "sepia", label: "Soft (sepia)" },
-    ],
-    defaultValue: "system",
+    defaultValue: "normal",
   },
   {
     key: "width",
-    label: "Page width",
+    label: "Reading width",
+    group: "Layout",
     hint: "Shorter lines are easier to track; wider pages show more at once.",
     options: [
       { value: "narrow", label: "Narrow" },
@@ -74,6 +78,7 @@ export const PREFERENCES: Preference[] = [
   {
     key: "contents",
     label: "Contents sidebar",
+    group: "Layout",
     hint: "Hide it to give the whole window to the text.",
     options: [
       { value: "show", label: "Show" },
@@ -82,18 +87,10 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "show",
   },
   {
-    key: "tables",
-    label: "Show tables as",
-    options: [
-      { value: "grid", label: "A grid" },
-      { value: "list", label: "A list, one row at a time" },
-    ],
-    defaultValue: "grid",
-  },
-  {
-    key: "pageMarkers",
-    label: "Original page numbers",
-    hint: "Useful when citing a page.",
+    key: "panel",
+    label: "Insights panel beside the text",
+    group: "Layout",
+    hint: "On wide screens. On smaller screens it opens over the page when you ask for it.",
     options: [
       { value: "show", label: "Show" },
       { value: "hide", label: "Hide" },
@@ -101,24 +98,104 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "show",
   },
   {
-    key: "sourceLinks",
-    label: "Links to the original next to each paragraph",
+    key: "complexity",
+    label: "Visual complexity",
+    group: "Layout",
+    hint: "Reduced hides decorations and extra buttons; everything stays reachable from menus.",
     options: [
-      { value: "hide", label: "Hide" },
-      { value: "show", label: "Show" },
+      { value: "standard", label: "Standard" },
+      { value: "reduced", label: "Reduced" },
     ],
-    defaultValue: "hide",
+    defaultValue: "standard",
+  },
+  {
+    key: "theme",
+    label: "Colors",
+    group: "Color and motion",
+    options: [
+      { value: "system", label: "Match my device" },
+      { value: "light", label: "Light" },
+      { value: "dark", label: "Dark" },
+      { value: "contrast", label: "High contrast" },
+      { value: "sepia", label: "Soft (sepia)" },
+    ],
+    defaultValue: "system",
   },
   {
     key: "motion",
     label: "Animation",
+    group: "Color and motion",
     options: [
       { value: "system", label: "Match my device" },
       { value: "reduce", label: "Reduce" },
     ],
     defaultValue: "system",
   },
+  {
+    key: "descriptions",
+    label: "Figure descriptions",
+    group: "Figures, tables and math",
+    options: [
+      { value: "concise", label: "Concise" },
+      { value: "detailed", label: "Detailed" },
+    ],
+    defaultValue: "concise",
+  },
+  {
+    key: "mathSpeech",
+    label: "Equations in words",
+    group: "Figures, tables and math",
+    hint: "Shows each equation read out in words under it (screen readers always get it).",
+    options: [
+      { value: "hide", label: "Only when asked" },
+      { value: "show", label: "Under every equation" },
+    ],
+    defaultValue: "hide",
+  },
+  {
+    key: "tables",
+    label: "Show tables as",
+    group: "Figures, tables and math",
+    options: [
+      { value: "grid", label: "A grid" },
+      { value: "list", label: "A list, one row at a time" },
+    ],
+    defaultValue: "grid",
+  },
+  {
+    key: "speechRate",
+    label: "Read-aloud speed",
+    group: "Listening",
+    options: [
+      { value: "0.8", label: "Slower" },
+      { value: "1", label: "Normal speed" },
+      { value: "1.25", label: "Faster" },
+      { value: "1.5", label: "Fastest" },
+    ],
+    defaultValue: "1",
+  },
+  {
+    key: "pageMarkers",
+    label: "Original page numbers",
+    group: "Source",
+    hint: "Useful when citing a page.",
+    options: [
+      { value: "show", label: "Show" },
+      { value: "hide", label: "Hide" },
+    ],
+    defaultValue: "show",
+  },
 ];
+
+/** Preference groups, in the order they are shown. */
+export const PREFERENCE_GROUPS = [
+  "Text",
+  "Layout",
+  "Color and motion",
+  "Figures, tables and math",
+  "Listening",
+  "Source",
+] as const;
 
 export const STORAGE_KEY = "accesslayer-preferences";
 
@@ -149,6 +226,13 @@ export function save(prefs: Preferences): void {
   } catch {
     /* private browsing: preferences last for this page only */
   }
+}
+
+/** Change one preference: saved, applied at once, and announced to listeners. */
+export function setPreference(key: string, value: string): void {
+  const prefs = { ...load(), [key]: value };
+  save(prefs);
+  apply(prefs);
 }
 
 /**

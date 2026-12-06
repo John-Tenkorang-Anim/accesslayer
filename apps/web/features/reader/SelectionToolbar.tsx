@@ -169,7 +169,7 @@ export function SelectionToolbar() {
             type="button"
             onClick={() => {
               setAskFocus({ nodeId: selected.nodeId, quote: selected.quote });
-              openPanel("ask");
+              openPanel("chat");
               done();
             }}
           >

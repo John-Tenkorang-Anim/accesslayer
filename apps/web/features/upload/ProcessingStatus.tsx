@@ -87,7 +87,8 @@ export function ProcessingStatus({ initial }: { initial: DocumentDetail }) {
   const name = detail.title || detail.filename;
 
   return (
-    <main id="main" className="page" tabIndex={-1}>
+    <main id="main" className="page-main narrow" tabIndex={-1}>
+      <p className="eyebrow">Processing</p>
       <h1 ref={headingRef} tabIndex={-1}>
         {detail.status === "READY" ? "Ready: " : detail.status === "FAILED" ? "" : "Converting "}
         “{name}”
@@ -121,10 +122,10 @@ export function ProcessingStatus({ initial }: { initial: DocumentDetail }) {
                 {retrying ? "Starting again…" : "Try again"}
               </button>
             )}
-            <a className="button button-secondary" href="/">
+            <a className="button button-outline" href="/workspace#upload">
               Upload a different file
             </a>
-            <DeleteButton documentId={detail.id} name={name} redirectTo="/" />
+            <DeleteButton documentId={detail.id} name={name} redirectTo="/workspace" />
           </p>
         </div>
       )}

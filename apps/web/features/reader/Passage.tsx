@@ -149,7 +149,7 @@ function PassageMenu({ nodeId, text }: { nodeId: string; text: string }) {
       run: () => {
         close(false);
         setAskFocus({ nodeId, quote: null });
-        openPanel("ask");
+        openPanel("chat");
       },
     },
     {

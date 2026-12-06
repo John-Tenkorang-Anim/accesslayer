@@ -12,6 +12,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { setPreference } from "@/lib/preferences";
+import type { IRNode } from "@/lib/ir";
+import type { Mention } from "@/lib/mentions";
+
 import {
   type Annotation,
   type Answer,
@@ -22,7 +26,8 @@ import {
   study,
 } from "@/lib/api";
 
-export type PanelTab = "explain" | "ask" | "notes" | "workspace";
+export type PanelTab = "insights" | "chat" | "notes" | "workspace";
+export type ReaderView = "accessible" | "original" | "split";
 
 export type ExplanationItem = {
   key: string;
@@ -86,6 +91,16 @@ type StudyState = {
   openPanel: (tab: PanelTab) => void;
   closePanel: () => void;
 
+  /** Figures, tables and equations by id, for the Insights panel. */
+  blocks: Record<string, IRNode>;
+  mentions: Record<string, Mention[]>;
+  /** The block the Insights panel is about (a figure, table or equation), if any. */
+  selectedId: string | null;
+  select: (nodeId: string | null) => void;
+
+  view: ReaderView;
+  setView: (view: ReaderView) => void;
+
   announce: (message: string) => void;
 };
 
@@ -115,8 +130,12 @@ export function StudyProvider({
   aiAvailable,
   aiProvider,
   webSearchAvailable,
+  blocks = {},
+  mentions = {},
   children,
 }: {
+  blocks?: Record<string, IRNode>;
+  mentions?: Record<string, Mention[]>;
   documentId: string;
   initialAnnotations: Annotation[];
   aiAvailable: boolean;
@@ -133,7 +152,9 @@ export function StudyProvider({
   const [asking, setAsking] = useState(false);
   const [workspace, setWorkspaceState] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
-  const [tab, setTab] = useState<PanelTab>("notes");
+  const [tab, setTab] = useState<PanelTab>("insights");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view, setView] = useState<ReaderView>("accessible");
   const [announcement, setAnnouncement] = useState("");
   const counter = useRef(0);
 
@@ -171,11 +192,25 @@ export function StudyProvider({
     [documentId],
   );
 
+  // On wide screens the panel sits beside the text and its visibility is a
+  // saved preference; on smaller screens it is a sheet opened on demand.
   const openPanel = useCallback((next: PanelTab) => {
     setTab(next);
     setPanelOpen(true);
+    if (document.documentElement.dataset.panel === "hide") setPreference("panel", "show");
   }, []);
-  const closePanel = useCallback(() => setPanelOpen(false), []);
+  const closePanel = useCallback(() => {
+    setPanelOpen(false);
+    if (window.matchMedia("(min-width: 80rem)").matches) setPreference("panel", "hide");
+  }, []);
+
+  const select = useCallback(
+    (nodeId: string | null) => {
+      setSelectedId(nodeId);
+      if (nodeId) openPanel("insights");
+    },
+    [openPanel],
+  );
 
   const highlight: StudyState["highlight"] = useCallback(
     async ({ nodeId, start, end, quote, color = "yellow" }) => {
@@ -242,8 +277,9 @@ export function StudyProvider({
       const key = `x${counter.current}`;
       const item: ExplanationItem = { key, nodeId, quote, level, status: "loading" };
       setExplanations((all) => [item, ...all]);
-      setTab("explain");
+      setTab("insights");
       setPanelOpen(true);
+      if (document.documentElement.dataset.panel === "hide") setPreference("panel", "show");
       announce("Explaining…");
       study
         .explain(documentId, {
@@ -349,6 +385,12 @@ export function StudyProvider({
       tab,
       openPanel,
       closePanel,
+      blocks,
+      mentions,
+      selectedId,
+      select,
+      view,
+      setView,
       announce,
     }),
     [
@@ -377,6 +419,11 @@ export function StudyProvider({
       tab,
       openPanel,
       closePanel,
+      blocks,
+      mentions,
+      selectedId,
+      select,
+      view,
       announce,
     ],
   );

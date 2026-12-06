@@ -14,9 +14,11 @@ reader's heading, list, table and landmark commands work on it. ARIA is used
 only where HTML has no equivalent (`role="group"` for equations, live
 regions for status).
 
-**Landmarks and skip link.** A "Skip to main content" link (first Tab stop),
-then `header`, `nav` "Site", `nav` "Contents" and `main`. On the reader page
-the contents come before `main`, and the skip link jumps past them.
+**Landmarks and skip link.** A "Skip to main content" link (first Tab stop).
+The landing page has `header`, `nav` "Site" and `main`. Inside the app, an
+`aside` "AccessLayer" holds `nav` "Main" (and, in the reader, `nav`
+"Contents"), then the top bar and `main`; the reader adds an `aside` "Study
+panel". The skip link jumps past the sidebar.
 
 **One `h1` per page; levels never skip.** The pipeline repairs heading levels
 so the outline is navigable (see `_assign_heading_levels` in
@@ -40,7 +42,15 @@ text state ("done", "in progress", "not needed"), never a fake percentage.
 Stage changes are announced politely.
 
 **Nothing by color alone.** AI content carries the words "Written by AI".
-Stage icons have text equivalents. Errors start with a title sentence.
+Stage icons have text equivalents. Errors start with a title sentence. Links
+inside text are underlined; selected options carry a check mark as well as
+the accent.
+
+**Restrained color.** The interface is neutral greys around a white reading
+surface. One accent (indigo #5856d6, 5.6:1 on white; #5e5ce6 with white text
+at 5.1:1 in dark mode) marks only what can be acted on: links, primary
+buttons, chosen options. Selection elsewhere is a grey fill. Every value is a
+token in `apps/web/styles/tokens.css`, with its contrast written beside it.
 
 **User-controlled presentation** (Reading settings): text size up to 200%,
 line spacing, font (including a wide-letter font), light, dark, high-contrast
@@ -55,7 +65,14 @@ allows two-dimensional scrolling for data tables).
 
 **Motion and transparency.** Animations (the stage spinner, panels sliding
 in) are off when the OS asks for reduced motion or the setting is on. Frosted
-bars become solid when the OS asks for reduced transparency.
+bars and the sidebar become solid when the OS asks for reduced transparency.
+
+**Figures, equations and tables explain themselves.** "Describe figure" and
+"Details" are toggle buttons (`aria-pressed`, `aria-controls` the study
+panel) that open what is known about the block: caption, words printed in
+it, where the text mentions it, and its page in the original. The Visual
+Explorer shows the same on its own page, with the figure beside it. Data that
+was not recovered is said to be missing, never invented.
 
 **Study tools without a mouse.** Selecting text shows a toolbar, but every
 action in it (highlight, note, explain, ask, copy) is also in the ••• menu

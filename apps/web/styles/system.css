@@ -1,0 +1,48 @@
+/* ---------- Respect system settings and reading preferences ---------- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .sidebar, .landing-header, .study-dock, .lightbox-bar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* Reduced visual complexity: fewer boxes, icons and extras on screen.
+   Everything removed here is still reachable from a menu or the panel. */
+:root[data-complexity="reduced"] .breadcrumb,
+:root[data-complexity="reduced"] .document-meta .badge,
+:root[data-complexity="reduced"] .reading-progress,
+:root[data-complexity="reduced"] .toc-quick svg,
+:root[data-complexity="reduced"] .toc-link svg,
+:root[data-complexity="reduced"] .sidebar-nav svg,
+:root[data-complexity="reduced"] .passage-menu,
+:root[data-complexity="reduced"] .figure-actions .tool-button:not(.insight-button) { display: none; }
+:root[data-complexity="reduced"] .figure-frame { border-color: transparent; }
+:root[data-complexity="reduced"] .abstract .passage-text { background: none; border: 0; padding: 0; }
+:root[data-complexity="reduced"] .pillar-icon, :root[data-complexity="reduced"] .doc-icon { display: none; }
+
+/* Windows High Contrast / forced colors: keep edges and focus visible. */
+@media (forced-colors: active) {
+  .figure-frame, .table-scroll, .stages, .doc-card, .study-panel, .study-dock, .card,
+  .selection-toolbar, .popover-menu, .menu, .result-card, .note-card, .segmented, .dropzone,
+  .badge, .status-pill, .stage-icon, .bubble, .insight-card, .tool-button { border: 1px solid CanvasText; }
+  mark.hl { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :focus-visible { outline-color: Highlight; }
+  .sidebar-nav a[aria-current="page"], .tabs > button[aria-selected="true"] { outline: 2px solid Highlight; }
+}
+
+@media print {
+  .sidebar, .topbar, .skip-links, .reader-end, .study-dock, .study-panel, .passage-menu,
+  .block-actions, .block-toolbar, .figure-actions, .selection-toolbar, .header-actions,
+  .breadcrumb, .reading-progress, .original-view { display: none !important; }
+  .app { display: block; }
+  body { background: #fff; color: #000; }
+  .figure, .table-block, .equation { break-inside: avoid; }
+  .figure-frame, .table-scroll { border: 0; }
+}

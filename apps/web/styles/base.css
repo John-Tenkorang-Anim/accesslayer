@@ -1,0 +1,389 @@
+/*
+ * Base elements and controls.
+ *
+ * Rules that never bend:
+ * - Sizes are in rem, so text-size settings and browser zoom scale everything.
+ * - Focus is always visible. Targets are at least 44px where they are tapped
+ *   (36px for dense toolbar icons, which also have a text label or tooltip).
+ * - Nothing depends on color alone; motion and transparency respect settings.
+ */
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.55;
+  letter-spacing: var(--letter-spacing);
+  word-spacing: var(--word-spacing);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv11", "ss01";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduce"]) { scroll-behavior: smooth; }
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+  margin: 1.8em 0 0.55em;
+  scroll-margin-top: calc(var(--topbar-height) + 1rem);
+  text-wrap: balance;
+  font-weight: 650;
+}
+h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.022em; margin-top: 0; }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1.2rem; }
+h4, h5, h6 { font-size: 1.02rem; }
+
+p, ul, ol, dl, figure, table { margin: 0 0 var(--paragraph-gap); }
+
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 0.18em; }
+/* Links inside running text are underlined, so they never rely on color alone. */
+.passage-text a, .references a, .notice a, .prose a, .figure-missing a, dd a, .hint a, .card p a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--focus-halo);
+  border-radius: var(--radius-sm);
+}
+[tabindex="-1"]:focus { outline: none; }
+
+img { max-width: 100%; height: auto; }
+svg { flex: none; }
+code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 0.05em 0.35em;
+  border-radius: var(--radius-sm);
+}
+pre { font-family: var(--font-mono); }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hint { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+.eyebrow {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 0 0 0.5rem;
+}
+
+.skip-links a {
+  position: absolute;
+  left: 0.75rem;
+  top: -10rem;
+  z-index: 100;
+  padding: 0.7rem 1.1rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  border-radius: var(--radius);
+}
+.skip-links a:focus { top: 0.6rem; }
+
+/* ---------- Buttons ---------- */
+
+.button,
+button,
+input::file-selector-button {
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.15rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.button:hover, button:hover { text-decoration: none; background-color: var(--accent-hover); }
+/* Secondary buttons: a grey fill, as in iOS and macOS. */
+.button-secondary, button.button-secondary,
+.button-plain, button.button-plain,
+.button-outline, button.button-outline {
+  background: var(--fill);
+  color: var(--text);
+  border-color: transparent;
+}
+.button-secondary:hover, .button-plain:hover, .button-outline:hover,
+button.button-secondary:hover, button.button-plain:hover, button.button-outline:hover {
+  background: var(--fill-strong);
+}
+.button-tinted, button.button-tinted { background: var(--accent-tint); color: var(--link); }
+.button-tinted:hover, button.button-tinted:hover { background: var(--accent-tint); filter: brightness(0.96); }
+.button-danger, button.button-danger { background: var(--error-bg); color: var(--error); }
+.button-small, button.button-small { min-height: 2.25rem; padding: 0.35rem 0.8rem; font-size: 0.88rem; }
+button[aria-disabled="true"], button:disabled { opacity: 0.5; cursor: default; }
+
+/* Small text-only actions. */
+.text-button, button.text-button, .link-button, button.link-button {
+  background: none;
+  border: 0;
+  color: var(--link);
+  min-height: 2.25rem;
+  padding: 0.35rem 0.1rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+.text-button:hover, button.text-button:hover, .link-button:hover, button.link-button:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.link-button.danger { color: var(--error); }
+
+.icon-button, button.icon-button {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  min-height: 2.25rem;
+  min-width: 2.25rem;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 1.15rem;
+}
+.icon-button:hover, button.icon-button:hover { background: var(--fill); color: var(--text); }
+
+/* A toolbar button: icon plus a short label (label hides on small screens). */
+.tool-button, button.tool-button, a.tool-button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  min-height: 2.25rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  gap: 0.4rem;
+  display: inline-flex;
+  align-items: center;
+}
+.tool-button:hover, button.tool-button:hover, a.tool-button:hover {
+  background: var(--fill);
+  text-decoration: none;
+}
+.tool-button[aria-pressed="true"], button.tool-button[aria-pressed="true"] {
+  background: var(--fill-strong);
+  color: var(--text);
+}
+
+/* ---------- Form controls ---------- */
+
+label { font-weight: 550; }
+
+input[type="file"] { font: inherit; max-width: 100%; }
+input::file-selector-button {
+  margin-right: 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+textarea,
+input[type="search"],
+input[type="text"] {
+  font: inherit;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--text);
+}
+textarea { min-height: 3rem; resize: vertical; }
+textarea:focus-visible,
+input[type="search"]:focus-visible,
+input[type="text"]:focus-visible {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-tint);
+  outline: 2px solid transparent;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--accent);
+  margin: 0.15rem 0 0;
+  flex: none;
+}
+.choice { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.35rem 0; }
+.choice label { font-weight: 400; }
+
+fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; min-width: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: 0.4rem; }
+
+details > summary {
+  cursor: pointer;
+  min-height: 2.25rem;
+  padding: 0.3rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  list-style: none;
+}
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before {
+  content: "";
+  width: 0.42em;
+  height: 0.42em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+  flex: none;
+  margin-right: 0.2rem;
+}
+details[open] > summary::before { transform: rotate(45deg); }
+
+/* ---------- Messages, badges, segmented controls ---------- */
+
+.message {
+  background: var(--fill);
+  border: 1px solid transparent;
+  padding: 0.85rem 1.05rem;
+  border-radius: var(--radius);
+  margin: 1rem 0;
+}
+.message-error { background: var(--error-bg); border-color: transparent; }
+.message-error .message-title { color: var(--error); }
+.message-warning { background: var(--warn-bg); border-color: transparent; }
+.message-success { background: var(--ok-bg); border-color: transparent; }
+.message > :last-child { margin-bottom: 0; }
+.message-title { font-weight: 600; margin: 0 0 0.25rem; }
+
+.badge, .status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: var(--fill);
+  border: 1px solid transparent;
+  color: var(--text);
+  white-space: nowrap;
+}
+.badge-accent { background: var(--fill); border-color: transparent; color: var(--text); }
+.badge-ok { background: var(--ok-bg); border-color: transparent; color: var(--ok); }
+.badge-warn { background: var(--warn-bg); border-color: transparent; color: var(--warn); }
+.badge-error { background: var(--error-bg); border-color: transparent; color: var(--error); }
+
+/* Segmented control, as in iOS and macOS. */
+.segmented {
+  display: inline-flex;
+  background: var(--fill);
+  border: 0;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.segmented > button,
+.segmented-radio label {
+  flex: 1 0 auto;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  position: relative;
+}
+.segmented > button:hover, .segmented-radio label:hover { background: transparent; }
+.segmented > button[aria-selected="true"],
+.segmented-radio label:has(input:checked) {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  font-weight: 600;
+}
+:root[data-theme="dark"] .segmented > button[aria-selected="true"],
+:root[data-theme="dark"] .segmented-radio label:has(input:checked) { background: #636366; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .segmented > button[aria-selected="true"],
+  :root[data-theme="system"] .segmented-radio label:has(input:checked) { background: #636366; }
+}
+:root[data-theme="contrast"] .segmented > button[aria-selected="true"],
+:root[data-theme="contrast"] .segmented-radio label:has(input:checked) { outline: 2px solid #fff; }
+.segmented-radio input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.segmented-radio label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+/* ---------- Layout helpers ---------- */
+
+.stack { display: flex; flex-direction: column; gap: 0.9rem; }
+.stack > * { margin: 0; }
+.row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.row-end { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+
+.card {
+  background: var(--surface);
+  border: 0;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 1.35rem;
+}
+.empty-state { text-align: center; padding: 2rem 0.5rem; color: var(--muted); }
+.empty-title { font-weight: 600; color: var(--text); font-size: 1.02rem; margin-bottom: 0.35rem; }
+.loading { color: var(--muted); }
+.error-text { color: var(--error); }
+.field-label { font-weight: 600; }

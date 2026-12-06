@@ -3,10 +3,11 @@ import temml from "temml";
 import { sourcePageHref } from "@/lib/api";
 import type { EquationNode } from "@/lib/ir";
 
-import { AskButton, ExplainButton } from "./BlockActions";
+import { AskButton, ExplainButton, InsightButton } from "./BlockActions";
 import { BlockMore } from "./BlockMore";
 import { CopyButton } from "./CopyButton";
 import { FeedbackForm } from "./FeedbackForm";
+import { ScrollArea } from "./ScrollArea";
 import { blockLabel } from "./labels";
 import { AiContent } from "./shared";
 
@@ -34,13 +35,13 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
       <div className="equation-row">
         {mathml ? (
           // Built by our own pipeline (escaped) or by Temml; both produce plain MathML.
-          <div className="equation-math" dangerouslySetInnerHTML={{ __html: mathml }} />
+          <ScrollArea className="equation-math" label={label} html={mathml} />
         ) : (
-          <div className="equation-math">
+          <ScrollArea className="equation-math" label={label}>
             <span role="math" aria-label={node.spoken} className="math-text">
               {prettyMath(node.text)}
             </span>
-          </div>
+          </ScrollArea>
         )}
         {node.number && (
           <span className="equation-number" aria-hidden="true">
@@ -65,7 +66,14 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
         </AiContent>
       )}
 
-      <BlockMore label={label}>
+      {/* Shown when "Equations in words" is on; screen readers already hear it. */}
+      <p className="equation-spoken" aria-hidden="true">
+        {node.spoken}
+      </p>
+
+      <div className="block-toolbar">
+        <InsightButton nodeId={node.id} label="Details" />
+        <BlockMore label={label}>
         <ExplainButton nodeId={node.id} />
         <AskButton nodeId={node.id} />
         <details className="inline-details">
@@ -85,7 +93,8 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
           </a>
         )}
         <FeedbackForm documentId={documentId} nodeId={node.id} what={label.toLowerCase()} />
-      </BlockMore>
+        </BlockMore>
+      </div>
     </div>
   );
 }

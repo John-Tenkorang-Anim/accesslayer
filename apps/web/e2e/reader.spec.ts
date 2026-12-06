@@ -33,7 +33,7 @@ async function expectNoAxeViolations(page: Page) {
 }
 
 async function uploadAndOpen(page: Page): Promise<string> {
-  await page.goto("/");
+  await page.goto("/workspace");
   await page.getByLabel("Choose a document").setInputFiles(makeFixturePdf());
   await page.getByRole("button", { name: "Open in AccessLayer" }).click();
   await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
@@ -47,18 +47,27 @@ async function uploadAndOpen(page: Page): Promise<string> {
   return page.url();
 }
 
-test("home page is accessible and the skip link works", async ({ page }) => {
+test("landing page and workspace are accessible and the skip link works", async ({ page }) => {
   await page.goto("/");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Information without barriers." }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to main content" });
   await expect(skip).toBeFocused();
   await expect(skip).toBeVisible();
+
+  await page.getByRole("link", { name: "Open workspace" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }))
+    .toHaveAttribute("aria-current", "page");
+  await expectNoAxeViolations(page);
 });
 
 test("choosing no file shows an error tied to the file field", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/workspace");
   await page.getByRole("button", { name: "Open in AccessLayer" }).click();
   const input = page.getByLabel("Choose a document");
   await expect(input).toBeFocused();
@@ -111,7 +120,7 @@ test("upload, read, navigate, give feedback and delete", async ({ page }) => {
   // Delete.
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: /Delete “Accessible Reading/ }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByText("Nothing here yet.", { exact: false })).toBeVisible();
 });
 
@@ -193,8 +202,59 @@ test("highlight a paragraph, write a note, and calculate in the workspace", asyn
   await expect(page.locator("mark.hl").first()).toBeVisible();
 
   // Workspace: each line is calculated, names carry over.
-  await page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: /Workspace/ }).click();
+  await page.getByRole("tab", { name: "Workspace" }).click();
   await page.getByRole("textbox", { name: "Workspace" }).fill("people = 120\npeople * 0.25");
   await expect(page.getByRole("list", { name: "Results" })).toContainText("30");
   await expectNoAxeViolations(page);
+});
+
+test("a figure explains itself in the Insights panel and opens in the Visual Explorer", async ({ page }) => {
+  await uploadAndOpen(page);
+  const figure = page.getByRole("figure", { name: /Training loss falls/ });
+
+  // The panel sits beside the text; "Describe figure" shows what is known about it.
+  const describe = figure.getByRole("button", { name: "Describe figure" });
+  await describe.click();
+  await expect(describe).toHaveAttribute("aria-pressed", "true");
+  const panel = page.getByRole("complementary", { name: "Study panel" });
+  await expect(panel.getByRole("heading", { name: /Figure understanding/ })).toBeVisible();
+  await expect(panel.getByText("No description has been written for this figure yet.")).toBeVisible();
+  await expect(panel.getByRole("link", { name: /Page \d+ of the original/ })).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // The Visual Explorer keeps the figure on screen beside what is known about it.
+  await figure.getByRole("link", { name: "Explore structure" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /Figure 1/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Elements printed in the figure" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Underlying data" })).toBeVisible();
+  await expect
+    .poll(() => page.getByRole("img").first().evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expectNoAxeViolations(page);
+});
+
+test("search finds words in the document and the view can show the original", async ({ page }) => {
+  await uploadAndOpen(page);
+  const search = page.getByRole("searchbox", { name: "Search in this document" });
+  await search.fill("table");
+  await search.press("Enter");
+  await expect(page.locator(".doc-search-status")).toHaveText(/^1 of \d+$/);
+
+  await page.getByRole("radio", { name: "Side by side" }).check();
+  await expect(page.locator('iframe[title="Original PDF"]')).toBeAttached();
+  await expect(page.getByRole("heading", { level: 2, name: "1 Introduction" })).toBeVisible();
+  await page.getByRole("radio", { name: "Accessible" }).check();
+  await expect(page.locator('iframe[title="Original PDF"]')).toHaveCount(0);
+});
+
+test("the example document opens from the workspace", async ({ page }) => {
+  await page.goto("/workspace");
+  await page.getByRole("button", { name: "Open the example" }).click();
+  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Accessible Reading of Scientific Papers" }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Delete “Accessible Reading/ }).click();
+  await expect(page).toHaveURL(/\/workspace$/);
 });

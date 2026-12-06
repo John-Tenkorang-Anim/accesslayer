@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ProcessingStatus } from "@/features/upload/ProcessingStatus";
+import { AppShell } from "@/components/AppShell";
 import { Reader } from "@/features/reader/Reader";
+import { ProcessingStatus } from "@/features/upload/ProcessingStatus";
 import { ApiError, server } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,11 @@ export default async function DocumentPage({ params }: Props) {
   }
 
   if (detail.status !== "READY") {
-    return <ProcessingStatus initial={detail} />;
+    return (
+      <AppShell current="documents">
+        <ProcessingStatus initial={detail} />
+      </AppShell>
+    );
   }
   const [ir, config, annotations] = await Promise.all([
     server.semantic(id),
