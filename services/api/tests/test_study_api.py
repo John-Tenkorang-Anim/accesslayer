@@ -1,6 +1,7 @@
 """Study tools: annotations, explain, ask, and native figure export."""
 
 import pytest
+from conftest import sign_in
 from fastapi.testclient import TestClient
 from pdf_factory import journal_article, two_column_paper
 
@@ -55,6 +56,7 @@ def client(provider):
     app = create_app()
     app.dependency_overrides[get_gateway] = lambda: ModelGateway(provider)
     with TestClient(app) as c:
+        sign_in(c)
         yield c
 
 
@@ -165,6 +167,7 @@ def test_ai_off_gives_a_clear_message():
     app = create_app()
     app.dependency_overrides[get_gateway] = lambda: None
     with TestClient(app) as client:
+        sign_in(client)
         doc_id, _ = ready_document(client)
         r = client.post(f"/documents/{doc_id}/explain", json={})
         assert r.status_code == 503

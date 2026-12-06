@@ -1,6 +1,7 @@
 import { BookOpen, FileText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 
 import { AppShell } from "@/components/AppShell";
 import { DeleteButton } from "@/components/DeleteButton";
@@ -13,8 +14,8 @@ import {
   type JobState,
   STATUS_TEXT,
   type ServerConfig,
-  server,
 } from "@/lib/api";
+import { server } from "@/lib/serverApi";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Workspace" };
@@ -37,6 +38,7 @@ export default async function WorkspacePage() {
   try {
     [config, documents] = await Promise.all([server.config(), server.documents()]);
   } catch (err) {
+    unstable_rethrow(err);
     apiError = err instanceof ApiError ? err.message : "The AccessLayer server is unavailable.";
   }
   const ready = documents.filter((d) => d.status === "READY").map((d) => d.id);

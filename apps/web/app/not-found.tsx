@@ -6,7 +6,7 @@ export default function NotFound() {
       <h1>We couldn’t find that page</h1>
       <p>The document may have been deleted, or the link may be incomplete.</p>
       <p>
-        <Link href="/">Go to your documents</Link>
+        <Link href="/workspace">Go to your documents</Link>
       </p>
     </main>
   );

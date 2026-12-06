@@ -38,6 +38,26 @@
 }
 .sidebar-top { padding: 0 0.25rem; }
 .sidebar-upload { width: 100%; }
+/* The account sits at the foot of the sidebar, under everything else. */
+.sidebar-account {
+  margin-top: auto;
+  padding: 0.75rem 0.25rem 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.sidebar-account-email {
+  margin: 0;
+  padding-inline: 0.5rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
 .sidebar-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sidebar-nav a {
   display: flex;
@@ -103,6 +123,7 @@
   .sidebar-upload { width: auto; align-self: flex-start; }
   .sidebar-nav ul { flex-direction: row; overflow-x: auto; gap: 0.25rem; }
   .sidebar-nav a { white-space: nowrap; }
+  .sidebar-account { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 0.5rem; }
   .page-main { padding: 1.5rem 1rem 4rem; }
   .topbar { padding-inline: 0.75rem; }
 }

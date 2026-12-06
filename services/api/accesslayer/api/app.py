@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from accesslayer import __version__
 from accesslayer.ai import connection
+from accesslayer.api.accounts import router as accounts_router
 from accesslayer.api.ai_settings import router as ai_settings_router
 from accesslayer.api.routes import router
 from accesslayer.api.study import router as study_router
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_credentials=True,
         allow_headers=["*"],
     )
 
@@ -66,6 +68,7 @@ def create_app() -> FastAPI:
             content={"detail": f"Please check {field}: {first.get('msg', 'invalid value')}."},
         )
 
+    app.include_router(accounts_router)
     app.include_router(router)
     app.include_router(study_router)
     app.include_router(ai_settings_router)

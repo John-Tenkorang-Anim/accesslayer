@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { Reader } from "@/features/reader/Reader";
 import { ProcessingStatus } from "@/features/upload/ProcessingStatus";
-import { ApiError, server } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { server } from "@/lib/serverApi";
 
 export const dynamic = "force-dynamic";
 

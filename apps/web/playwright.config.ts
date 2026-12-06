@@ -41,7 +41,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
-        NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}`,
+        API_URL: `http://localhost:${API_PORT}`,
         NEXT_DIST_DIR: ".next-e2e",
         NEXT_TELEMETRY_DISABLED: "1",
       },

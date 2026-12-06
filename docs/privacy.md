@@ -15,6 +15,8 @@ personal notes. Privacy is part of the architecture, not a later feature
 | Workspace and reading level | the reader's browser (`localStorage`) | Cleared in the browser |
 | Semantic IR | `.data/objects/documents/<id>/semantic.json` | The document is deleted |
 | Metadata, job history | database (`documents`, `jobs`) | The document is deleted |
+| Account: email, password hash | database (`users`) | Removed by the operator |
+| Sign-ins: a hash of each sign-in token | database (`auth_sessions`) | Sign-out, or the next sign-in after it expires (30 days) |
 | AI predictions (inputs hash + outputs) | database (`predictions`) | The document is deleted |
 | Feedback | database (`feedback`) | The document is deleted |
 
@@ -41,6 +43,28 @@ notes. Nothing is soft-deleted.
 - Explanations and answers are recorded in `predictions` like other AI output.
 - Uploaded documents are never used to train models by AccessLayer.
 
+## Accounts
+
+Every document belongs to the account that uploaded it. Another account gets
+"not found" for it (the same answer as for a document that does not exist),
+and the list of documents shows only your own. Highlights, notes, feedback and
+AI help go through the document, so they are private in the same way.
+
+- Passwords are stored as scrypt hashes, never as text.
+- Signing in sets one cookie: `HttpOnly` (no script can read it),
+  `SameSite=Lax`, and `Secure` whenever the site is served over HTTPS. The
+  database keeps only a SHA-256 hash of its value, so a copy of the database
+  cannot be used to sign in.
+- Five wrong passwords for one email in 15 minutes pause sign-in for that
+  email for 5 minutes. A wrong password and an unknown email get the same
+  answer.
+- Documents uploaded before accounts existed belong to the first account
+  created.
+- An operator can turn sign-up off (`ACCESSLAYER_ALLOW_SIGNUP=false`) and
+  create accounts with `accesslayer-user create EMAIL`;
+  `accesslayer-user password EMAIL` sets a new password and signs the
+  account out everywhere.
+
 ## Security measures in v0.1
 
 - Upload size limit (`ACCESSLAYER_MAX_UPLOAD_MB`, enforced while streaming)
@@ -58,10 +82,11 @@ notes. Nothing is soft-deleted.
 
 ## Not yet done (required before any shared deployment)
 
-- [ ] Authentication and per-user document ownership. **v0.1 has no auth: run it only locally.**
+- [x] Accounts and per-user document ownership (see above).
+- [ ] Deleting an account (and its documents) from the app; email verification and password reset by email.
 - [ ] TLS (terminate at a reverse proxy).
 - [ ] Encryption at rest and signed, expiring file URLs (with S3-compatible storage).
 - [ ] Sandbox PDF parsing (separate, unprivileged worker container).
-- [ ] Rate limiting.
+- [ ] Rate limiting beyond sign-in (uploads, AI requests).
 - [ ] An automatic retention period (for example, delete after 30 days).
 - [ ] A written retention and deletion policy shown in the app.

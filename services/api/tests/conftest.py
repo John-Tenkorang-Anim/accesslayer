@@ -27,6 +27,10 @@ def isolated_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("ACCESSLAYER_DATABASE_URL", raising=False)
     _clear_caches()
 
+    from accesslayer import auth
+
+    monkeypatch.setattr(auth, "_throttle", auth._Throttle())
+
     from accesslayer.db import init_db
 
     init_db()
@@ -35,3 +39,10 @@ def isolated_environment(tmp_path, monkeypatch):
 
     get_engine().dispose()
     _clear_caches()
+
+
+def sign_in(client, email: str = "reader@example.org", password: str = "a long enough password"):
+    """Create an account and keep its session cookie on the test client."""
+    r = client.post("/auth/signup", json={"email": email, "password": password})
+    assert r.status_code == 201, r.text
+    return r.json()

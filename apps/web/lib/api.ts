@@ -1,11 +1,14 @@
 /**
  * Talking to the AccessLayer API.
  *
- * Server components call the API directly (API_URL). The browser calls it at
- * NEXT_PUBLIC_API_URL; images of original pages are loaded from there too.
+ * The browser calls it through this site, at /api (next.config.ts forwards
+ * those requests to API_URL), so the sign-in cookie goes with every request
+ * and every image. Server components call API_URL directly, passing the
+ * cookie along: see serverApi.ts.
  */
 
-import type { SemanticDocument, SourceRef } from "./ir";
+import type { SourceRef } from "./ir";
+import { signInHref } from "./session";
 
 export type JobState =
   | "QUEUED"
@@ -45,10 +48,12 @@ export type ServerConfig = {
   web_search: boolean;
   max_upload_mb: number;
   max_pages: number;
+  allow_signup: boolean;
 };
 
-export const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
-const SERVER_API_URL = process.env.API_URL ?? PUBLIC_API_URL;
+export const PUBLIC_API_URL = "/api";
+
+export type Account = { email: string; created_at: string };
 
 /** An error whose message is a sentence we can show to people as-is. */
 export class ApiError extends Error {
@@ -60,7 +65,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit, base = PUBLIC_API_URL): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, base = PUBLIC_API_URL): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, { cache: "no-store", ...init });
@@ -69,6 +74,10 @@ async function request<T>(path: string, init?: RequestInit, base = PUBLIC_API_UR
       "AccessLayer's server can't be reached. Check that the API is running, then try again.",
       0,
     );
+  }
+  if (response.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+    // The sign-in ended (expired, or signed out in another tab).
+    window.location.assign(signInHref(window.location.pathname + window.location.search));
   }
   if (!response.ok) {
     let message = "Something went wrong. Please try again.";
@@ -83,41 +92,20 @@ async function request<T>(path: string, init?: RequestInit, base = PUBLIC_API_UR
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
-// --- Server-side (server components) -------------------------------------------------
-
-export const server = {
-  config: () => request<ServerConfig>("/config", undefined, SERVER_API_URL),
-  documents: () => request<DocumentSummary[]>("/documents", undefined, SERVER_API_URL),
-  document: (id: string) =>
-    request<DocumentDetail>(`/documents/${encodeURIComponent(id)}`, undefined, SERVER_API_URL),
-  semantic: (id: string) =>
-    request<SemanticDocument>(
-      `/documents/${encodeURIComponent(id)}/semantic`,
-      undefined,
-      SERVER_API_URL,
-    ),
-  /** How a figure is served: "image/svg+xml" for drawings, an image type for pictures. */
-  figureType: async (id: string, nodeId: string): Promise<string | null> => {
-    try {
-      const res = await fetch(
-        `${SERVER_API_URL}/documents/${encodeURIComponent(id)}/figures/${encodeURIComponent(nodeId)}`,
-        { cache: "no-store" },
-      );
-      await res.body?.cancel();
-      return res.ok ? (res.headers.get("content-type") ?? null) : null;
-    } catch {
-      return null;
-    }
-  },
-  annotations: (id: string) =>
-    request<Annotation[]>(
-      `/documents/${encodeURIComponent(id)}/annotations`,
-      undefined,
-      SERVER_API_URL,
-    ),
-};
-
 // --- Browser-side (client components) ---------------------------------------------------
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export const account = {
+  signUp: (email: string, password: string) =>
+    request<Account>("/auth/signup", json("POST", { email, password })),
+  signIn: (email: string, password: string) =>
+    request<Account>("/auth/login", json("POST", { email, password })),
+  signOut: () => request<void>("/auth/logout", { method: "POST" }),
+  me: () => request<Account>("/auth/me"),
+};
 
 export const browser = {
   upload: (file: File, useAi: boolean) => {
@@ -141,11 +129,6 @@ export const browser = {
     }),
 };
 
-const json = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
 const docPath = (id: string) => `/documents/${encodeURIComponent(id)}`;
 
 /** The reader's own layer: highlights, notes, and AI help on demand. */
@@ -264,11 +247,10 @@ export function figureUrl(documentId: string, nodeId: string): string {
 
 /** URL of a rendered image of a page, or of one region of it. */
 export function pageImageUrl(documentId: string, page: number, source?: SourceRef): string {
-  const url = new URL(`${PUBLIC_API_URL}/documents/${documentId}/pages/${page}/image`);
-  if (source) {
-    for (const [key, value] of Object.entries(source.bbox)) url.searchParams.set(key, String(value));
-  }
-  return url.toString();
+  const url = `${PUBLIC_API_URL}/documents/${documentId}/pages/${page}/image`;
+  if (!source) return url;
+  const query = new URLSearchParams(Object.entries(source.bbox).map(([k, v]) => [k, String(v)]));
+  return `${url}?${query}`;
 }
 
 /** In-app page that shows an original page, optionally highlighting a region. */

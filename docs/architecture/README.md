@@ -20,6 +20,7 @@ for other products) needs no new parsing.
 
 ```
  Browser ── Next.js reader (apps/web) ──HTTP──▶ FastAPI (services/api/accesslayer/api)
+            /api/... is forwarded to the API; the sign-in cookie goes with it
                                                   │  upload → store PDF → enqueue job → 202
                                                   ▼
                                          jobs table (durable queue)
@@ -44,9 +45,10 @@ for other products) needs no new parsing.
 | Pipeline | `services/api/accesslayer/pipeline/` | PDF → IR. No database, no HTTP, no AI. |
 | Model gateway | `services/api/accesslayer/ai/` | The only code that calls a model. Caches, logs, isolates failures. |
 | Job queue | `services/api/accesslayer/jobs/` | Durable jobs, leases, retries, explicit states. |
-| API | `services/api/accesslayer/api/` | Upload, the labelled example document (`POST /documents/example`), status, IR, page images, feedback, delete. |
+| API | `services/api/accesslayer/api/` | Upload, the labelled example document (`POST /documents/example`), status, IR, page images, feedback, delete. Every document route needs a signed-in account and answers 404 for anyone else's document. |
+| Accounts | `services/api/accesslayer/auth.py`, `api/accounts.py` | Sign-up, sign-in and sign-out (`/auth/...`): scrypt password hashes, a session cookie whose hash is stored in `auth_sessions`. `accesslayer-user` manages accounts from the command line. |
 | Storage | `services/api/accesslayer/storage.py` | Local files now; the `Storage` protocol allows S3/MinIO later. |
-| Web app | `apps/web/` | Landing (`/`), workspace (`/workspace`), reader (`/documents/{id}/pages/{n}`), Visual Explorer (`/explorer`, `/documents/{id}/figures/{nodeId}`), reading preferences (`/preferences`). Code is grouped by feature under `apps/web/features/`; styles live in `apps/web/styles/`, one file per area, all colours from `tokens.css`. |
+| Web app | `apps/web/` | Landing (`/`), workspace (`/workspace`), reader (`/documents/{id}/pages/{n}`), Visual Explorer (`/explorer`, `/documents/{id}/figures/{nodeId}`), reading preferences (`/preferences`), sign-in (`/signin`). `proxy.ts` sends signed-out visitors to sign in; server components call the API with the visitor's cookie (`lib/serverApi.ts`). Code is grouped by feature under `apps/web/features/`; styles live in `apps/web/styles/`, one file per area, all colours from `tokens.css`. |
 | Evaluation | `services/api/accesslayer/evaluation/` | Scores the pipeline against annotated PDFs. |
 
 ## The pipeline, stage by stage

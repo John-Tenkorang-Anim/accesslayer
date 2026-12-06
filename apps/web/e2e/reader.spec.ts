@@ -32,6 +32,23 @@ async function expectNoAxeViolations(page: Page) {
   expect(summary, summary.join("\n")).toEqual([]);
 }
 
+const PASSWORD = "a long enough password";
+let accounts = 0;
+
+/** A new email for each account the tests make. */
+function newEmail(): string {
+  accounts += 1;
+  return `reader-${Date.now()}-${accounts}@example.org`;
+}
+
+/** Every test starts signed in to an account of its own. */
+test.beforeEach(async ({ page }) => {
+  const r = await page.request.post("/api/auth/signup", {
+    data: { email: newEmail(), password: PASSWORD },
+  });
+  expect(r.status()).toBe(201);
+});
+
 async function uploadAndOpen(page: Page): Promise<string> {
   await page.goto("/workspace");
   await page.getByLabel("Choose a document").setInputFiles(makeFixturePdf());
@@ -174,7 +191,10 @@ test("contents sidebar can be hidden to give the text the whole window", async (
 
 test("reader works with JavaScript disabled", async ({ browser, page }) => {
   const url = await uploadAndOpen(page);
-  const context = await browser.newContext({ javaScriptEnabled: false });
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    storageState: await page.context().storageState(),
+  });
   const noJs = await context.newPage();
   await noJs.goto(url);
   await expect(noJs.getByRole("heading", { level: 2, name: "1 Introduction" })).toBeVisible();
@@ -403,4 +423,42 @@ test("a code listing can be edited, compared and restored to the document's code
   await again.getByRole("button", { name: "Restore original" }).click();
   await expect(again.getByText("Edited", { exact: true })).toHaveCount(0);
   await expect(again.getByRole("textbox")).not.toContainText("print(scores)");
+});
+
+test("signing in is required, and each account sees only its own documents", async ({ browser, page }) => {
+  const url = await uploadAndOpen(page);
+
+  const visitor = await browser.newContext();
+  const other = await visitor.newPage();
+  await other.goto(url);
+  await expect(other).toHaveURL(/\/signin\?next=/);
+  await expect(other.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expectNoAxeViolations(other);
+
+  // A wrong password is said next to the field, which takes focus.
+  await other.getByLabel("Email").fill("nobody@example.org");
+  await other.getByLabel("Password").fill("not the password");
+  await other.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(other.locator(".error-text")).toHaveText("That email and password don't match an account.");
+  await expect(other.getByLabel("Password")).toBeFocused();
+
+  await other.getByRole("button", { name: "Create an account" }).click();
+  await expect(other.getByRole("heading", { level: 1, name: "Create your account" })).toBeFocused();
+  await expectNoAxeViolations(other);
+  await other.getByLabel("Email").fill(newEmail());
+  await other.getByLabel("Password").fill(PASSWORD);
+  await other.getByRole("button", { name: "Create account" }).click();
+
+  // Back to the page they asked for, which is not theirs.
+  await expect(other.getByRole("heading", { level: 1, name: "Accessible Reading of Scientific Papers" }))
+    .toHaveCount(0);
+  await expect(other.getByRole("heading", { level: 1, name: "We couldn’t find that page" })).toBeVisible();
+  await other.goto("/workspace");
+  await expect(other.getByText("Nothing here yet.")).toBeVisible();
+
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other).toHaveURL(/\/signin/);
+  await other.goto("/workspace");
+  await expect(other).toHaveURL(/\/signin\?next=%2Fworkspace/);
+  await visitor.close();
 });

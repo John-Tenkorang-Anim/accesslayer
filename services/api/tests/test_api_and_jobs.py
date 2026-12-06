@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from conftest import sign_in
 from fastapi.testclient import TestClient
 from pdf_factory import two_column_paper
 
@@ -15,6 +16,7 @@ from accesslayer.jobs.worker import Worker
 @pytest.fixture
 def client():
     with TestClient(create_app()) as c:
+        sign_in(c)
         yield c
 
 

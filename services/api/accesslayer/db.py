@@ -31,6 +31,8 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -83,10 +85,37 @@ RUNNING_STATES = (
 )
 
 
+class User(Base):
+    """An account. Each person sees only the documents they uploaded."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    """Stored lower-cased, so "Ada@X.org" and "ada@x.org" are one account."""
+    password_hash: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuthSession(Base):
+    """A signed-in browser. Only a hash of the cookie's token is stored."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    """SHA-256 of the session token: a leaked database cannot sign anyone in."""
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    owner_id: Mapped[str | None] = mapped_column(String(40), index=True)
+    """The account that uploaded it; only that account can see it. None for
+    documents from before accounts existed: the first account adopts them."""
     filename: Mapped[str] = mapped_column(String(255))
     title: Mapped[str | None] = mapped_column(String(500))
     size_bytes: Mapped[int] = mapped_column(Integer)
@@ -201,7 +230,14 @@ def _session_factory() -> sessionmaker[Session]:
 
 def init_db() -> None:
     """Create tables. v0 uses create_all; adopt Alembic once the schema settles."""
-    Base.metadata.create_all(get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    # Columns added after a table was first created (create_all leaves tables alone).
+    columns = {c["name"] for c in inspect(engine).get_columns("documents")}
+    if "owner_id" not in columns:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE documents ADD COLUMN owner_id VARCHAR(40)"))
+            conn.execute(text("CREATE INDEX ix_documents_owner_id ON documents (owner_id)"))
 
 
 @contextmanager

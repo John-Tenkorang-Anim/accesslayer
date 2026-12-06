@@ -96,3 +96,20 @@ def test_without_a_token_only_the_local_computer_may_change_it(monkeypatch):
             "/settings/ai", json={"api_key": KEY}, headers={"X-Forwarded-For": "203.0.113.9"}
         )
         assert proxied.status_code == 403
+        # The web app's proxy, on the same computer, is still local.
+        through_web = local.post(
+            "/settings/ai",
+            json={"api_key": KEY},
+            headers={"X-Forwarded-For": "::ffff:127.0.0.1, ::1"},
+        )
+        assert through_web.status_code == 200
+        spoofed = local.post(
+            "/settings/ai",
+            json={"api_key": KEY},
+            headers={"X-Forwarded-For": "127.0.0.1, 203.0.113.9"},
+        )
+        assert spoofed.status_code == 403
+        standard = local.post(
+            "/settings/ai", json={"api_key": KEY}, headers={"Forwarded": 'for="[2001:db8::1]:443"'}
+        )
+        assert standard.status_code == 403

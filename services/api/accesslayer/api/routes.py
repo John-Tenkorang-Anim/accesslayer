@@ -4,7 +4,7 @@ GET    /health                                  liveness check
 GET    /config                                  limits and whether AI is available
 POST   /documents                               upload a PDF (returns 202 at once)
 POST   /documents/example                       open the bundled sample paper (labeled as a sample)
-GET    /documents                               list documents
+GET    /documents                               list the signed-in account's documents
 GET    /documents/{id}                          status, stages, errors
 GET    /documents/{id}/semantic                 the Semantic IR (when READY)
 GET    /documents/{id}/original                 the uploaded PDF
@@ -12,6 +12,9 @@ GET    /documents/{id}/pages/{n}/image          render (part of) an original pag
 POST   /documents/{id}/feedback                 feedback on one element
 POST   /documents/{id}/retry                    retry a failed conversion
 DELETE /documents/{id}                          delete the document and everything derived
+
+Everything under /documents needs a signed-in account (see accounts.py), and
+a document is only visible to the account that uploaded it.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from typing import Annotated
 import pymupdf
 from fastapi import (
     APIRouter,
+    Cookie,
     Depends,
     File,
     Form,
@@ -39,6 +43,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from accesslayer import auth
 from accesslayer.ai import connection
 from accesslayer.api.schemas import (
     DocumentDetail,
@@ -54,6 +59,7 @@ from accesslayer.db import (
     Job,
     JobState,
     Prediction,
+    User,
     new_id,
     session_scope,
 )
@@ -89,16 +95,32 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 
 
+def current_user(
+    session: SessionDep,
+    token: Annotated[str | None, Cookie(alias=auth.COOKIE)] = None,
+) -> User:
+    """The signed-in account; anything about documents needs one."""
+    user = auth.user_for_token(session, token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in to see your documents.")
+    return user
+
+
+UserDep = Annotated[User, Depends(current_user)]
+
+
 def _problem(status_code: int, message: str) -> HTTPException:
     """Errors carry a sentence a person can act on, shown as-is in the web app."""
     return HTTPException(status_code=status_code, detail=message)
 
 
-def _get_document(session: Session, document_id: str) -> Document:
+def _get_document(session: Session, document_id: str, user: User) -> Document:
+    """The document, if it is this account's. Someone else's is reported as not found,
+    so its existence is not revealed either."""
     if not _DOC_ID.match(document_id):
         raise _problem(404, "We couldn't find that document.")
     document = session.get(Document, document_id)
-    if document is None:
+    if document is None or document.owner_id != user.id:
         raise _problem(404, "We couldn't find that document. It may have been deleted.")
     return document
 
@@ -139,6 +161,7 @@ def config(settings: SettingsDep) -> ServerConfig:
         web_search=connected and settings.ai_web_search,
         max_upload_mb=settings.max_upload_mb,
         max_pages=settings.max_pages,
+        allow_signup=settings.allow_signup,
     )
 
 
@@ -148,6 +171,7 @@ def config(settings: SettingsDep) -> ServerConfig:
 @router.post("/documents", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentDetail)
 async def upload_document(
     session: SessionDep,
+    user: UserDep,
     settings: SettingsDep,
     storage: StorageDep,
     file: Annotated[UploadFile, File(description="A PDF, e-book (EPUB, MOBI, FB2), XPS or text")],
@@ -180,6 +204,7 @@ async def upload_document(
         id=new_id("doc"),
         filename=filename,
         size_bytes=len(data),
+        owner_id=user.id,
         sha256=hashlib.sha256(data).hexdigest(),
         ai_enabled=use_ai and connection.current(settings) is not None,
         status=JobState.QUEUED,
@@ -207,7 +232,7 @@ _EXAMPLE_PDF = Path(__file__).resolve().parent.parent / "examples" / "sample-pap
 @router.post(
     "/documents/example", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentDetail
 )
-def open_example(session: SessionDep, storage: StorageDep) -> JSONResponse:
+def open_example(session: SessionDep, user: UserDep, storage: StorageDep) -> JSONResponse:
     """Add the bundled sample paper, so people can try the reader without a file of their own.
 
     It is a short, generated two-column paper (the one the benchmark uses), and
@@ -216,7 +241,11 @@ def open_example(session: SessionDep, storage: StorageDep) -> JSONResponse:
     data = _EXAMPLE_PDF.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     existing = session.scalar(
-        select(Document).where(Document.sha256 == digest, Document.filename == EXAMPLE_FILENAME)
+        select(Document).where(
+            Document.sha256 == digest,
+            Document.filename == EXAMPLE_FILENAME,
+            Document.owner_id == user.id,
+        )
     )
     if existing is not None:
         return JSONResponse(
@@ -229,6 +258,7 @@ def open_example(session: SessionDep, storage: StorageDep) -> JSONResponse:
     document = Document(
         id=new_id("doc"),
         filename=EXAMPLE_FILENAME,
+        owner_id=user.id,
         size_bytes=len(data),
         sha256=digest,
         ai_enabled=False,
@@ -247,20 +277,24 @@ def open_example(session: SessionDep, storage: StorageDep) -> JSONResponse:
 
 
 @router.get("/documents", response_model=list[DocumentSummary])
-def list_documents(session: SessionDep) -> list[DocumentSummary]:
-    documents = session.scalars(select(Document).order_by(Document.created_at.desc())).all()
+def list_documents(session: SessionDep, user: UserDep) -> list[DocumentSummary]:
+    documents = session.scalars(
+        select(Document).where(Document.owner_id == user.id).order_by(Document.created_at.desc())
+    ).all()
     return [DocumentSummary.of(d) for d in documents]
 
 
 @router.get("/documents/{document_id}", response_model=DocumentDetail)
-def get_document(document_id: str, session: SessionDep) -> DocumentDetail:
-    document = _get_document(session, document_id)
+def get_document(document_id: str, session: SessionDep, user: UserDep) -> DocumentDetail:
+    document = _get_document(session, document_id, user)
     return DocumentDetail.build(document, queue.latest_job(session, document.id))
 
 
 @router.get("/documents/{document_id}/semantic", response_model=SemanticDocument)
-def get_semantic(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
-    document = _get_document(session, document_id)
+def get_semantic(
+    document_id: str, session: SessionDep, user: UserDep, storage: StorageDep
+) -> Response:
+    document = _get_document(session, document_id, user)
     if document.status != JobState.READY or not storage.exists(semantic_key(document.id)):
         raise _problem(409, "This document is not ready yet.")
     # Stored already validated; serve the bytes without re-parsing.
@@ -268,8 +302,10 @@ def get_semantic(document_id: str, session: SessionDep, storage: StorageDep) -> 
 
 
 @router.get("/documents/{document_id}/original")
-def get_original(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
-    document = _get_document(session, document_id)
+def get_original(
+    document_id: str, session: SessionDep, user: UserDep, storage: StorageDep
+) -> Response:
+    document = _get_document(session, document_id, user)
     safe_name = re.sub(r"[^\w .()-]", "_", document.filename) or "document.pdf"
     return Response(
         storage.get(original_key(document.id)),
@@ -286,6 +322,7 @@ def get_page_image(
     document_id: str,
     page: int,
     session: SessionDep,
+    user: UserDep,
     storage: StorageDep,
     x0: Annotated[float | None, Query()] = None,
     y0: Annotated[float | None, Query()] = None,
@@ -294,7 +331,7 @@ def get_page_image(
     scale: Annotated[float, Query(gt=0, le=4)] = 2.0,
 ) -> Response:
     """Render a page, or a region of it, from the original PDF ("view original")."""
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     pdf = pymupdf.open(stream=storage.get(original_key(document.id)), filetype="pdf")
     try:
         if not 1 <= page <= pdf.page_count:
@@ -326,14 +363,14 @@ _NODE_ID = re.compile(r"^n\d{1,7}$")
 
 @router.get("/documents/{document_id}/figures/{node_id}")
 def get_figure(
-    document_id: str, node_id: str, session: SessionDep, storage: StorageDep
+    document_id: str, node_id: str, session: SessionDep, user: UserDep, storage: StorageDep
 ) -> Response:
     """The figure itself: SVG for drawings, the original file for pictures.
 
     Falls back to a rendered image only when the figure cannot be cut out.
     Exports are cached next to the document and deleted with it.
     """
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     if not _NODE_ID.match(node_id):
         raise _problem(404, "We couldn't find that figure.")
     headers = {
@@ -374,9 +411,9 @@ def get_figure(
 
 @router.post("/documents/{document_id}/feedback", status_code=201)
 def post_feedback(
-    document_id: str, body: FeedbackIn, session: SessionDep, storage: StorageDep
+    document_id: str, body: FeedbackIn, session: SessionDep, user: UserDep, storage: StorageDep
 ) -> dict[str, str]:
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     if not storage.exists(semantic_key(document.id)):
         raise _problem(409, "This document is not ready yet.")
     ir = SemanticDocument.model_validate_json(storage.get(semantic_key(document.id)))
@@ -403,8 +440,8 @@ def post_feedback(
 
 
 @router.post("/documents/{document_id}/retry", status_code=202, response_model=DocumentDetail)
-def retry_document(document_id: str, session: SessionDep) -> DocumentDetail:
-    document = _get_document(session, document_id)
+def retry_document(document_id: str, session: SessionDep, user: UserDep) -> DocumentDetail:
+    document = _get_document(session, document_id, user)
     current = queue.latest_job(session, document.id)
     if current is not None and not current.state.is_terminal:
         raise _problem(409, "This document is already being converted.")
@@ -414,9 +451,11 @@ def retry_document(document_id: str, session: SessionDep) -> DocumentDetail:
 
 
 @router.delete("/documents/{document_id}", status_code=204)
-def delete_document(document_id: str, session: SessionDep, storage: StorageDep) -> Response:
+def delete_document(
+    document_id: str, session: SessionDep, user: UserDep, storage: StorageDep
+) -> Response:
     """Delete the PDF, the IR, jobs, AI predictions, notes and feedback. Nothing is kept."""
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     for model in (Annotation, Feedback, Prediction, Job):
         session.execute(delete(model).where(model.document_id == document.id))
     session.delete(document)

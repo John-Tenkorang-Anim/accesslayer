@@ -47,6 +47,30 @@ Or configure the server: copy `.env.example` to `.env` and set
 
 What is sent for each feature is listed in [docs/privacy.md](docs/privacy.md).
 
+### Accounts
+
+Each person signs in, and sees only their own documents. The first account
+created on a server also gets the documents uploaded before accounts existed.
+To keep a server private, set `ACCESSLAYER_ALLOW_SIGNUP=false` and create
+accounts from the command line:
+
+```sh
+cd services/api && .venv/bin/accesslayer-user create you@example.org
+```
+
+### Deploying
+
+The web app (Next.js) and the API (FastAPI with its worker) deploy separately,
+for example the web app on Vercel and the API on Render.
+
+- **API**: run `uvicorn accesslayer.api.app:app --host 0.0.0.0 --port $PORT`
+  on a machine with a persistent disk. Set `ACCESSLAYER_DATA_DIR` to a folder
+  on that disk, `ACCESSLAYER_WEB_URL` to the web app's address, and
+  `ACCESSLAYER_ADMIN_TOKEN` so only you can change the AI connection.
+- **Web app**: set `API_URL` to the API's address before it is built. The
+  browser talks to the web app only; it forwards `/api/...` to the API, so the
+  sign-in cookie belongs to the web app's site.
+
 ### Optional: scanned PDFs
 
 Install Tesseract (`brew install tesseract`) and scanned pages are read with
@@ -60,7 +84,7 @@ Progress against the [semester definition of done](#49-semester-definition-of-do
 
 | # | A user can… | Status |
 |---|---|---|
-| 1 | Open the deployed web application | Runs locally; not deployed yet (needs auth first; see [privacy](docs/privacy.md)) |
+| 1 | Open the deployed web application | Ready to deploy: accounts keep each person's documents private (see [Deploying](#deploying)) |
 | 2 | Upload a supported academic PDF | ✅ |
 | 3 | Receive asynchronous processing status | ✅ Real pipeline stages, no fake percentages |
 | 4 | Open the transformed document | ✅ |

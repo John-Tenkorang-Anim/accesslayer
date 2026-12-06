@@ -224,6 +224,7 @@ textarea,
 select,
 input[type="search"],
 input[type="password"],
+input[type="email"],
 input[type="text"] {
   font: inherit;
   width: 100%;
@@ -239,6 +240,7 @@ textarea:focus-visible,
 select:focus-visible,
 input[type="search"]:focus-visible,
 input[type="password"]:focus-visible,
+input[type="email"]:focus-visible,
 input[type="text"]:focus-visible {
   background: var(--surface);
   border-color: var(--accent);

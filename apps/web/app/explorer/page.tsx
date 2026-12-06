@@ -4,8 +4,11 @@ import Link from "next/link";
 
 import { AppShell } from "@/components/AppShell";
 import { blockLabel, captionBody } from "@/features/reader/labels";
-import { ApiError, type DocumentSummary, figureUrl, server } from "@/lib/api";
+import { unstable_rethrow } from "next/navigation";
+
+import { ApiError, type DocumentSummary, figureUrl } from "@/lib/api";
 import type { FigureNode, SemanticDocument } from "@/lib/ir";
+import { server } from "@/lib/serverApi";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Visual explorer" };
@@ -21,6 +24,7 @@ export default async function ExplorerIndex() {
   try {
     documents = (await server.documents()).filter((d) => d.status === "READY").slice(0, MAX_DOCUMENTS);
   } catch (err) {
+    unstable_rethrow(err);
     apiError = err instanceof ApiError ? err.message : "The AccessLayer server is unavailable.";
   }
   const irs = (

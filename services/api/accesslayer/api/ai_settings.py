@@ -13,6 +13,7 @@ must carry it in the ``X-AccessLayer-Admin`` header instead.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -24,7 +25,17 @@ from accesslayer.config import Settings
 
 router = APIRouter()
 
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
+def _is_local(address: str) -> bool:
+    """127.0.0.1, ::1, ::ffff:127.0.0.1 (how Node reports IPv4) or "localhost"."""
+    if address == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return (mapped or ip).is_loopback
 
 
 class AIConnectionView(BaseModel):
@@ -64,8 +75,33 @@ def _may_change(request: Request, settings: Settings) -> bool:
         given = request.headers.get("x-accesslayer-admin", "")
         return hmac.compare_digest(given.encode(), settings.admin_token.encode())
     host = request.client.host if request.client else ""
-    forwarded = "x-forwarded-for" in request.headers or "forwarded" in request.headers
-    return host in _LOCAL_HOSTS and not forwarded
+    return _is_local(host) and all(_is_local(hop) for hop in _forwarded_hops(request))
+
+
+def _forwarded_hops(request: Request) -> list[str]:
+    """Every address a proxy says the request passed through.
+
+    The web app forwards requests to this API, so on one computer a request
+    arrives from localhost with "forwarded for: localhost". A proxy adds the
+    address it was reached from, so a request from elsewhere always names a
+    hop that is not local, whatever the sender wrote in the header itself.
+    """
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    for part in request.headers.get("forwarded", "").replace(";", ",").split(","):
+        key, _, value = part.strip().partition("=")
+        if key.lower() == "for":
+            hops.append(_address(value))
+    return hops
+
+
+def _address(value: str) -> str:
+    """'"[::1]:5000"' -> '::1', '127.0.0.1:5000' -> '127.0.0.1'."""
+    value = value.strip().strip('"')
+    if value.startswith("["):
+        return value[1:].split("]", 1)[0]
+    if value.count(":") == 1:
+        return value.split(":", 1)[0]
+    return value
 
 
 def _require_change(request: Request, settings: Settings) -> None:

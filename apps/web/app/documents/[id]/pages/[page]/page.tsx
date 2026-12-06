@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AppShell } from "@/components/AppShell";
-import { pageImageUrl } from "@/lib/api";
+import { ApiError, pageImageUrl } from "@/lib/api";
+import { server } from "@/lib/serverApi";
 
 export const metadata: Metadata = { title: "Original page" };
 
@@ -22,6 +23,13 @@ export default async function OriginalPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const pageNumber = Number(page);
   if (!Number.isInteger(pageNumber) || pageNumber < 1) notFound();
+  // Only the document's owner may see its pages.
+  try {
+    await server.document(id);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) notFound();
+    throw err;
+  }
 
   const coords = ["x0", "y0", "x1", "y1"].map((k) => Number(query[k]));
   const region = coords.every(Number.isFinite)

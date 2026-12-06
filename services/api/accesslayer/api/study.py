@@ -35,6 +35,7 @@ from accesslayer.api.routes import (
     SessionDep,
     SettingsDep,
     StorageDep,
+    UserDep,
     _get_document,
     _problem,
 )
@@ -116,8 +117,8 @@ class AnnotationView(BaseModel):
 
 
 @router.get("/documents/{document_id}/annotations", response_model=list[AnnotationView])
-def list_annotations(document_id: str, session: SessionDep) -> list[AnnotationView]:
-    document = _get_document(session, document_id)
+def list_annotations(document_id: str, session: SessionDep, user: UserDep) -> list[AnnotationView]:
+    document = _get_document(session, document_id, user)
     rows = session.scalars(
         select(Annotation)
         .where(Annotation.document_id == document.id)
@@ -128,9 +129,9 @@ def list_annotations(document_id: str, session: SessionDep) -> list[AnnotationVi
 
 @router.post("/documents/{document_id}/annotations", status_code=201, response_model=AnnotationView)
 def create_annotation(
-    document_id: str, body: AnnotationIn, session: SessionDep, storage: StorageDep
+    document_id: str, body: AnnotationIn, session: SessionDep, user: UserDep, storage: StorageDep
 ) -> AnnotationView:
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     ir = _load_ir(document, storage)
     node = next((n for n in ir.nodes if n.id == body.node_id), None)
     if node is None:
@@ -162,9 +163,9 @@ def create_annotation(
 
 @router.patch("/documents/{document_id}/annotations/{annotation_id}", response_model=AnnotationView)
 def update_annotation(
-    document_id: str, annotation_id: str, body: AnnotationPatch, session: SessionDep
+    document_id: str, annotation_id: str, body: AnnotationPatch, session: SessionDep, user: UserDep
 ) -> AnnotationView:
-    annotation = _get_annotation(session, document_id, annotation_id)
+    annotation = _get_annotation(session, document_id, annotation_id, user)
     if body.color is not None:
         annotation.color = body.color
     if "note" in body.model_fields_set:
@@ -175,13 +176,15 @@ def update_annotation(
 
 
 @router.delete("/documents/{document_id}/annotations/{annotation_id}", status_code=204)
-def delete_annotation(document_id: str, annotation_id: str, session: SessionDep) -> Response:
-    session.delete(_get_annotation(session, document_id, annotation_id))
+def delete_annotation(
+    document_id: str, annotation_id: str, session: SessionDep, user: UserDep
+) -> Response:
+    session.delete(_get_annotation(session, document_id, annotation_id, user))
     return Response(status_code=204)
 
 
-def _get_annotation(session, document_id: str, annotation_id: str) -> Annotation:
-    document = _get_document(session, document_id)
+def _get_annotation(session, document_id: str, annotation_id: str, user) -> Annotation:
+    document = _get_document(session, document_id, user)
     annotation = session.get(Annotation, annotation_id)
     if annotation is None or annotation.document_id != document.id:
         raise _problem(404, "That note no longer exists.")
@@ -223,11 +226,12 @@ def explain(
     document_id: str,
     body: ExplainIn,
     session: SessionDep,
+    user: UserDep,
     storage: StorageDep,
     gateway: GatewayDep,
 ) -> StudyResult:
     gateway = _require_ai(gateway)
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     ir = _load_ir(document, storage)
 
     if body.node_id is None:
@@ -263,12 +267,13 @@ def ask(
     document_id: str,
     body: AskIn,
     session: SessionDep,
+    user: UserDep,
     storage: StorageDep,
     settings: SettingsDep,
     gateway: GatewayDep,
 ) -> StudyResult:
     gateway = _require_ai(gateway)
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     ir = _load_ir(document, storage)
 
     focus = body.quote
@@ -312,11 +317,12 @@ def practice(
     document_id: str,
     body: PracticeIn,
     session: SessionDep,
+    user: UserDep,
     storage: StorageDep,
     gateway: GatewayDep,
 ) -> StudyResult:
     gateway = _require_ai(gateway)
-    document = _get_document(session, document_id)
+    document = _get_document(session, document_id, user)
     ir = _load_ir(document, storage)
     passages = study_passages(ir, body.node_id)
     if not passages:

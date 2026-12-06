@@ -24,6 +24,7 @@ ocr = ["rapidocr>=3", "onnxruntime>=1.20"]
 [project.scripts]
 accesslayer-worker = "accesslayer.jobs.worker:main"
 accesslayer-bench = "accesslayer.evaluation.__main__:main"
+accesslayer-user = "accesslayer.users:main"
 
 [build-system]
 requires = ["setuptools>=69"]

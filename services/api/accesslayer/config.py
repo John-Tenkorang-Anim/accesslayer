@@ -65,6 +65,15 @@ class Settings(BaseSettings):
     """Needed to connect or remove an AI key from another computer. Without it,
     only someone on the computer running the API (localhost) can."""
 
+    # --- Accounts ----------------------------------------------------------
+    allow_signup: bool = True
+    """Anyone may create an account. Set to false for a private server, and
+    create accounts with ``accesslayer-user create EMAIL``."""
+    session_days: int = 30
+    """How long a sign-in lasts."""
+    cookie_secure: bool | None = None
+    """Send the sign-in cookie over HTTPS only. None: decide by the request
+    (on behind an HTTPS proxy such as Vercel or Render, off on http://localhost)."""
     # --- HTTP --------------------------------------------------------------
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     web_url: str = "http://localhost:3000"

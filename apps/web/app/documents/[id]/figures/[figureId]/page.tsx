@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { blockLabel } from "@/features/reader/labels";
 import { FigureExplorer } from "@/features/visual-explorer/FigureExplorer";
-import { ApiError, server } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { FigureNode } from "@/lib/ir";
 import { findMentions } from "@/lib/mentions";
+import { server } from "@/lib/serverApi";
 
 export const dynamic = "force-dynamic";
 

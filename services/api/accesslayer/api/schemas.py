@@ -122,3 +122,4 @@ class ServerConfig(BaseModel):
     web_search: bool = False
     max_upload_mb: int
     max_pages: int
+    allow_signup: bool = True

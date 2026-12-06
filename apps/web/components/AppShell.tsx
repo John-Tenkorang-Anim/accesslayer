@@ -17,6 +17,7 @@
 import { House, Library, ScanSearch, Settings, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 
+import { AccountMenu } from "@/features/account/AccountMenu";
 import { SettingsDialog } from "@/features/preferences/SettingsDialog";
 
 import { Brand } from "./Brand";
@@ -71,6 +72,7 @@ export function AppShell({
           </ul>
         </nav>
         {sidebar}
+        <AccountMenu />
       </aside>
 
       <div className="app-main">
