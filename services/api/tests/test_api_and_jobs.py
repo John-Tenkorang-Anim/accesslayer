@@ -184,3 +184,15 @@ def test_books_and_plain_text_are_read_too(client):
     assert Worker().run_once()
     doc_id = response.json()["id"]
     assert client.get(f"/documents/{doc_id}").json()["status"] == "READY"
+
+
+def test_example_document_is_labeled_and_opened_once(client):
+    first = client.post("/documents/example")
+    assert first.status_code == 202
+    assert "example" in first.json()["filename"].lower()
+    again = client.post("/documents/example")
+    assert again.json()["id"] == first.json()["id"]
+    assert Worker().run_once() is True
+    detail = client.get(f"/documents/{first.json()['id']}").json()
+    assert detail["status"] == "READY"
+    client.delete(f"/documents/{first.json()['id']}")

@@ -3,6 +3,7 @@
 GET    /health                                  liveness check
 GET    /config                                  limits and whether AI is available
 POST   /documents                               upload a PDF (returns 202 at once)
+POST   /documents/example                       open the bundled sample paper (labeled as a sample)
 GET    /documents                               list documents
 GET    /documents/{id}                          status, stages, errors
 GET    /documents/{id}/semantic                 the Semantic IR (when READY)
@@ -18,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+from pathlib import Path
 from typing import Annotated
 
 import pymupdf
@@ -192,6 +194,52 @@ async def upload_document(
     return JSONResponse(
         status_code=202,
         content=body.model_dump(mode="json"),
+        headers={"Location": f"/documents/{document.id}"},
+    )
+
+
+EXAMPLE_FILENAME = "Sample paper (generated example).pdf"
+_EXAMPLE_PDF = Path(__file__).resolve().parent.parent / "examples" / "sample-paper.pdf"
+
+
+@router.post(
+    "/documents/example", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentDetail
+)
+def open_example(session: SessionDep, storage: StorageDep) -> JSONResponse:
+    """Add the bundled sample paper, so people can try the reader without a file of their own.
+
+    It is a short, generated two-column paper (the one the benchmark uses), and
+    its name says it is a sample. Opening it twice reuses the first copy.
+    """
+    data = _EXAMPLE_PDF.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    existing = session.scalar(
+        select(Document).where(Document.sha256 == digest, Document.filename == EXAMPLE_FILENAME)
+    )
+    if existing is not None:
+        return JSONResponse(
+            status_code=202,
+            content=DocumentDetail.build(
+                existing, queue.latest_job(session, existing.id)
+            ).model_dump(mode="json"),
+            headers={"Location": f"/documents/{existing.id}"},
+        )
+    document = Document(
+        id=new_id("doc"),
+        filename=EXAMPLE_FILENAME,
+        size_bytes=len(data),
+        sha256=digest,
+        ai_enabled=False,
+        status=JobState.QUEUED,
+    )
+    storage.put(original_key(document.id), data)
+    session.add(document)
+    session.flush()
+    job = queue.enqueue(session, document.id)
+    session.flush()
+    return JSONResponse(
+        status_code=202,
+        content=DocumentDetail.build(document, job).model_dump(mode="json"),
         headers={"Location": f"/documents/{document.id}"},
     )
 
