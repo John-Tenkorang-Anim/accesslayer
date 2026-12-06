@@ -73,7 +73,7 @@ def two_column_paper() -> bytes:
         "Left column first paragraph explains the problem of reading order in "
         "multi-column documents and why it matters for screen",
     )
-    ly = _text(page, LEFT_X, ly, COL_W, "readers that follow the raw order of the PDF file.")
+    ly = _text(page, LEFT_X, ly, COL_W, "readers that follow the raw order of the PDF file [1].")
     ly = _text(page, LEFT_X, ly + 6, COL_W, "2 Method", size=12, bold=True)
     ly = _text(
         page,

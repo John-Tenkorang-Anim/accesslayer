@@ -193,3 +193,58 @@ def test_stacked_figures_keep_their_own_captions_and_legend():
     assert "Baseline" in " ".join(figures[0].labels)
     flow = " ".join(n.text for n in doc.nodes if n.type in ("paragraph", "heading"))
     assert "Baseline" not in flow
+
+
+def _references_at_page_foot_pdf() -> bytes:
+    """A two-column paper whose reference list starts near the foot of a page
+    (small type there reads like footnotes), runs into the next column, then
+    onto the next page, with one entry split across the column break."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    for k in range(40):
+        page.insert_text(
+            (50, 60 + 13 * k), "Body text that explains the method clearly.", fontsize=10
+        )
+    page.insert_text((50, 625), "REFERENCES", fontsize=10, fontname="hebo")
+    page.insert_text((50, 650), '[1] A. Author, "On reading order," J. Doc., 2020.', fontsize=8)
+    page.insert_text((50, 664), '[2] B. Author, "Tables in PDF files," Proc. DocEng,', fontsize=8)
+    page.insert_text((320, 60), "pp. 1-9, 2021.", fontsize=8)
+    page.insert_text((320, 74), '[3] C. Author, "Equations as MathML," 2022.', fontsize=8)
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((50, 60), '[4] D. Author, "Captions and figures," 2023.', fontsize=8)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_references_read_as_footnotes_become_one_ordered_list():
+    doc = run_pipeline(
+        document_id="r", pdf_bytes=_references_at_page_foot_pdf(), filename="r.pdf", max_pages=5
+    )
+    lists = [n for n in doc.nodes if isinstance(n, ListBlock) and n.role == "references"]
+    assert len(lists) == 1
+    items = lists[0].items
+    assert [i[:3] for i in items] == ["[1]", "[2]", "[3]", "[4]"]
+    assert items[1].endswith("pp. 1-9, 2021.")
+    assert not [n for n in doc.nodes if n.type == "footnote"]
+
+
+def _drop_cap_pdf() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((50, 60), "1 Introduction", fontsize=12, fontname="hebo")
+    page.insert_text((50, 100), "D", fontsize=30)
+    page.insert_text((80, 84), "RIVEN by large models, agents now plan their work.", fontsize=10)
+    page.insert_text((80, 97), "They run in loops of perception and action.", fontsize=10)
+    for k in range(20):
+        page.insert_text((50, 130 + 13 * k), "More body text about the method here.", fontsize=10)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_a_drop_cap_is_joined_to_its_word():
+    doc = run_pipeline(document_id="d", pdf_bytes=_drop_cap_pdf(), filename="d.pdf", max_pages=5)
+    texts = [n.text for n in doc.nodes if n.type == "paragraph"]
+    assert "D" not in texts
+    assert any(t.startswith("DRIVEN by large models") for t in texts), texts

@@ -130,6 +130,7 @@ def build_document(
         nodes.extend(_emit_page(page_items, layout.content, ids, meta))
 
     nodes = _merge_continuations(nodes)
+    nodes = _join_drop_caps(nodes)
     nodes = _merge_split_headings(nodes)
     nodes = _merge_lists(nodes)
     nodes = _build_references(nodes, ids)
@@ -652,34 +653,145 @@ def _merge_lists(nodes: list[Node]) -> list[Node]:
     return out
 
 
+_DROP_CAP = re.compile(r"^\s*[A-ZÀ-ÖØ-Þ]\s*$")
+_DROP_CAP_REST = re.compile(r"^(?:[A-ZÀ-ÖØ-Þ]{2,}|[a-zß-öø-ÿ])")
+
+
+def _join_drop_caps(nodes: list[Node]) -> list[Node]:
+    """Put a drop cap back on its word: "D" + "RIVEN by ..." -> "DRIVEN by ...".
+
+    A large first letter is its own block on the page, so it arrives as a
+    one-letter paragraph, sometimes with footnotes between it and the rest.
+    It is joined only to a paragraph that continues the word: more capitals
+    (small caps) or a lowercase letter.
+    """
+    out: list[Node] = []
+    for i, node in enumerate(nodes):
+        if isinstance(node, Paragraph) and _DROP_CAP.match(node.text):
+            for j in range(i + 1, min(i + 6, len(nodes))):
+                nxt = nodes[j]
+                if isinstance(nxt, Footnote | PageMarker):
+                    continue
+                if isinstance(nxt, Paragraph) and _DROP_CAP_REST.match(nxt.text):
+                    letter = node.text.strip()
+                    nodes[j] = nxt.model_copy(
+                        update={
+                            "text": letter + nxt.text,
+                            "marks": [
+                                m.model_copy(update={"start": m.start + 1, "end": m.end + 1})
+                                for m in nxt.marks
+                            ],
+                            "source": [*node.source, *nxt.source],
+                        }
+                    )
+                    node = None
+                break
+        if node is not None:
+            out.append(node)
+    return out
+
+
 def _build_references(nodes: list[Node], ids: _Ids) -> list[Node]:
     """Turn everything under a "References" heading into one list of references.
 
-    Both "[12] Author..." and "12. Author..." styles are split into entries.
+    References are set in small type, so the classifier often reads the ones
+    near the foot of a page as footnotes, and reading order may have moved
+    those footnotes to the end of the page. So every text fragment in the
+    section (paragraphs, list items and those "footnotes") is put back in page
+    and column order first, then joined and split into entries once. Both
+    "[12] Author..." and "12. Author..." styles are split. Page markers and
+    anything else in the section follow the list.
     """
     out: list[Node] = []
-    collecting: ListBlock | None = None
-    for node in nodes:
-        if isinstance(node, Heading):
-            collecting = None
-            out.append(node)
-            if _REFERENCES.match(node.text):
-                collecting = ListBlock(id=ids(), role="references", items=[], confidence=0.8)
-                out.append(collecting)
-            continue
-        if collecting is not None and isinstance(node, Paragraph | ListBlock):
-            # A line that happens to start with "4." may have been read as a list
-            # item; rejoin and split once, using the numbering-aware splitter.
-            text = node.text if isinstance(node, Paragraph) else join_lines(node.items)
-            entries = _split_references(text, expected=len(collecting.items) + 1)
-            if collecting.items and entries and not _REFERENCE_LABEL.match(entries[0]):
-                # A reference that continued into a new block or column.
-                collecting.items[-1] = join_lines([collecting.items[-1], entries.pop(0)])
-            collecting.items.extend(entries)
-            collecting.source.extend(node.source)
-            continue
+    i = 0
+    while i < len(nodes):
+        node = nodes[i]
+        i += 1
         out.append(node)
-    return [n for n in out if not (isinstance(n, ListBlock) and not n.items)]
+        if not (isinstance(node, Heading) and _REFERENCES.match(node.text)):
+            continue
+        fragments: list[Paragraph | ListBlock | Footnote] = []
+        held: list[Node] = []
+        while i < len(nodes) and not isinstance(nodes[i], Heading):
+            n = nodes[i]
+            i += 1
+            if isinstance(n, Paragraph | ListBlock) or (
+                isinstance(n, Footnote) and _comes_after(node, n, fragments)
+            ):
+                fragments.append(n)
+            else:
+                held.append(n)
+        references = _reference_list(node, fragments, ids)
+        if references is not None:
+            out.append(references)
+        out.extend(held)
+    return out
+
+
+def _fragment_text(node: Paragraph | ListBlock | Footnote) -> str:
+    if isinstance(node, ListBlock):
+        # A line that happens to start with "4." may have been read as a list item.
+        return join_lines(node.items)
+    if isinstance(node, Footnote) and node.marker and node.marker.isdigit():
+        # The footnote reader took "12." off the front; put the label back.
+        return f"{node.marker}. {node.text}"
+    return node.text
+
+
+def _position(node: Node, column_split: dict[int, float]) -> tuple[int, int, float]:
+    """(page, column, top) of a node, for putting fragments back in reading order."""
+    if not node.source:
+        return (0, 0, 0.0)
+    ref = node.source[0]
+    split = column_split.get(ref.page)
+    column = 1 if split is not None and ref.bbox.x0 >= split else 0
+    return (ref.page, column, ref.bbox.y0)
+
+
+def _column_splits(nodes: list[Node]) -> dict[int, float]:
+    """Per page, the x that separates the left column from the right one."""
+    spans: dict[int, tuple[float, float]] = {}
+    for n in nodes:
+        for ref in n.source[:1]:
+            lo, hi = spans.get(ref.page, (ref.bbox.x0, ref.bbox.x1))
+            spans[ref.page] = (min(lo, ref.bbox.x0), max(hi, ref.bbox.x1))
+    return {page: (lo + hi) / 2 - 1 for page, (lo, hi) in spans.items()}
+
+
+def _comes_after(heading: Heading, footnote: Footnote, fragments: list) -> bool:
+    """Is this small text below the heading (a reference), not a footnote above it?"""
+    if not heading.source or not footnote.source:
+        return False
+    h, f = heading.source[0], footnote.source[0]
+    if f.page != h.page:
+        return f.page > h.page
+    splits = _column_splits([heading, footnote, *fragments])
+    return _position(footnote, splits) >= _position(heading, splits)
+
+
+def _reference_list(
+    heading: Heading, fragments: list[Paragraph | ListBlock | Footnote], ids: _Ids
+) -> ListBlock | None:
+    if not fragments:
+        return None
+    splits = _column_splits([heading, *fragments])
+    ordered = sorted(fragments, key=lambda n: _position(n, splits))
+    items: list[str] = []
+    for fragment in ordered:
+        entries = _split_references(_fragment_text(fragment), expected=len(items) + 1)
+        if items and entries and not _REFERENCE_LABEL.match(entries[0]):
+            # A reference that continued into a new block, column or page.
+            items[-1] = join_lines([items[-1], entries.pop(0)])
+        items.extend(entries)
+    if not items:
+        return None
+    return ListBlock(
+        id=ids(),
+        role="references",
+        items=items,
+        confidence=0.8,
+        source=[ref for f in ordered for ref in f.source],
+    )
 
 
 _REFERENCE_LABEL = re.compile(r"^(\[\d{1,3}\]|\d{1,3}\.)\s")
