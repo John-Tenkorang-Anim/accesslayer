@@ -43,7 +43,7 @@ export function FigureBlock({ node, documentId }: { node: FigureNode; documentId
         label={label}
         caption={
           <figcaption id={captionId}>
-            <span className="figure-label">{label}.</span> {caption ?? "No caption was found for this figure."}
+            <span className="figure-label">{label}{caption ? "." : ""}</span> {caption}
             {node.description && (
               <span className="figure-description">
                 <span className="ai-tag">AI description</span>{" "}

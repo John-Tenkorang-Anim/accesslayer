@@ -70,7 +70,7 @@ export function FigureExplorer({
         <section className="explorer-figure" aria-labelledby="explorer-title">
           <h1 id="explorer-title">
             {label}
-            <span className="explorer-subtitle">{caption ?? "No caption was found for this figure."}</span>
+            {caption && <span className="explorer-subtitle">{caption}</span>}
           </h1>
           <figure className="figure figure-explorer" aria-labelledby="explorer-title">
             <FigureImage
@@ -97,9 +97,9 @@ export function FigureExplorer({
         </section>
 
         <div className="explorer-facts">
-          <section className="card" aria-labelledby="desc-heading">
-            <h2 id="desc-heading">Description</h2>
-            {figure.description ? (
+          {figure.description && (
+            <section className="card" aria-labelledby="desc-heading">
+              <h2 id="desc-heading">Description</h2>
               <div className="ai-content">
                 <p className="ai-badge">
                   <Sparkles size={13} aria-hidden="true" /> Described by AI · may contain mistakes
@@ -114,58 +114,46 @@ export function FigureExplorer({
                 )}
                 <p className="ai-note">{figure.description.model}</p>
               </div>
-            ) : (
-              <p>
-                No description has been written for this figure yet. Its caption is above, and
-                the words printed inside it are listed below. In the reader, “Describe figure”
-                can explain it with AI when AI help is turned on.
+            </section>
+          )}
+
+          {figure.labels.length > 0 && (
+            <section className="card" aria-labelledby="elements-heading">
+              <h2 id="elements-heading">Elements printed in the figure</h2>
+              <p className="hint">
+                {figureWordsNote(figure)} Their roles (title, legend, label) are sorted by form
+                only: numbers apart from words.
               </p>
-            )}
-          </section>
+              {words.length > 0 && (
+                <>
+                  <h3 className="insight-label">
+                    Words <span className="toc-count">{words.length}</span>
+                  </h3>
+                  <ul className="token-list" role="list">
+                    {words.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {numbers.length > 0 && (
+                <>
+                  <h3 className="insight-label">
+                    Numbers <span className="toc-count">{numbers.length}</span>
+                  </h3>
+                  <ul className="token-list token-list-numbers" role="list">
+                    {numbers.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+          )}
 
-          <section className="card" aria-labelledby="elements-heading">
-            <h2 id="elements-heading">Elements printed in the figure</h2>
-            {figure.labels.length === 0 ? (
-              <p>{figureWordsNote(figure)}</p>
-            ) : (
-              <>
-                <p className="hint">
-                  {figureWordsNote(figure)} Their roles (title, legend, label) are sorted by form
-                  only: numbers apart from words.
-                </p>
-                {words.length > 0 && (
-                  <>
-                    <h3 className="insight-label">
-                      Words <span className="toc-count">{words.length}</span>
-                    </h3>
-                    <ul className="token-list" role="list">
-                      {words.map((w, i) => (
-                        <li key={i}>{w}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {numbers.length > 0 && (
-                  <>
-                    <h3 className="insight-label">
-                      Numbers <span className="toc-count">{numbers.length}</span>
-                    </h3>
-                    <ul className="token-list token-list-numbers" role="list">
-                      {numbers.map((n, i) => (
-                        <li key={i}>{n}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </>
-            )}
-          </section>
-
-          <section className="card" aria-labelledby="mentions-heading">
-            <h2 id="mentions-heading">Mentioned in the text</h2>
-            {mentions.length === 0 ? (
-              <p>The text does not refer to this figure by its number.</p>
-            ) : (
+          {mentions.length > 0 && (
+            <section className="card" aria-labelledby="mentions-heading">
+              <h2 id="mentions-heading">Mentioned in the text</h2>
               <ul className="mention-list" role="list">
                 {mentions.map((m) => (
                   <li key={m.id}>
@@ -176,8 +164,8 @@ export function FigureExplorer({
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          )}
 
           <section className="card" aria-labelledby="source-heading">
             <h2 id="source-heading">Source and certainty</h2>
@@ -214,14 +202,6 @@ export function FigureExplorer({
                 </div>
               )}
             </dl>
-          </section>
-
-          <section className="card" aria-labelledby="data-heading">
-            <h2 id="data-heading">Underlying data</h2>
-            <p>
-              Not recovered. AccessLayer does not yet read values from the shapes of a chart, and
-              it will not estimate them. The numbers above are the ones printed in the figure.
-            </p>
           </section>
         </div>
       </div>

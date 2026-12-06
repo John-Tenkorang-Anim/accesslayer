@@ -317,7 +317,8 @@ test("a figure explains itself in the Insights panel and opens in the Visual Exp
   await expect(describe).toHaveAttribute("aria-pressed", "true");
   const panel = page.getByRole("complementary", { name: "Study panel" });
   await expect(panel.getByRole("heading", { name: /Figure understanding/ })).toBeVisible();
-  await expect(panel.getByText("No description has been written for this figure yet.")).toBeVisible();
+  // Nothing is said about what is missing (no description yet): only what is there.
+  await expect(panel.getByText(/No description has been written/)).toHaveCount(0);
   await expect(panel.getByRole("link", { name: /Page \d+ of the original/ })).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -325,7 +326,8 @@ test("a figure explains itself in the Insights panel and opens in the Visual Exp
   await figure.getByRole("link", { name: "Explore structure" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /Figure 1/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Elements printed in the figure" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Underlying data" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Underlying data" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Mentioned in the text" })).toHaveCount(0);
   await expect
     .poll(() => page.getByRole("img").first().evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);

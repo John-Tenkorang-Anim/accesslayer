@@ -21,7 +21,7 @@ import { sourcePageHref } from "@/lib/api";
 import type { EquationNode, FigureNode, IRNode, TableNode } from "@/lib/ir";
 
 import { CopyButton } from "./CopyButton";
-import { blockLabel, captionBody, figureWordsNote } from "./labels";
+import { blockLabel, captionBody } from "./labels";
 import { useStudy } from "./StudyContext";
 
 export function BlockInsight() {
@@ -83,7 +83,6 @@ function FigureInsight({ node }: { node: FigureNode }) {
           {node.title}
         </p>
       )}
-      {node.labels_from === "not_read" && <p className="hint">{figureWordsNote(node)}</p>}
 
       {description ? (
         <div className="ai-content">
@@ -110,20 +109,14 @@ function FigureInsight({ node }: { node: FigureNode }) {
           <p className="ai-note">{description.model}</p>
         </div>
       ) : (
-        <div className="insight-empty">
-          <p>No description has been written for this figure yet.</p>
-          {aiAvailable ? (
+        aiAvailable && (
+          <div className="insight-empty">
             <button type="button" className="button button-small" onClick={() => explain(node.id)}>
               <Sparkles size={16} aria-hidden="true" />
               Explain it with AI
             </button>
-          ) : (
-            <p className="hint">
-              AI help is off on this server. The caption, and the words printed in the figure,
-              are below.
-            </p>
-          )}
-        </div>
+          </div>
+        )
       )}
 
       {node.labels.length > 0 && (

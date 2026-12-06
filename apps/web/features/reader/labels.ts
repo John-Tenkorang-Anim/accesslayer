@@ -26,17 +26,10 @@ export function figureCaption(node: { caption: string | null; title?: string | n
 }
 
 /** How the words listed for a figure were found, said plainly. */
-export function figureWordsNote(node: { labels: string[]; labels_from?: string }): string {
-  if (node.labels_from === "not_read") {
-    return "This figure is a picture. Any words drawn into it are not listed, because text recognition is not installed on this server.";
-  }
-  if (node.labels.length === 0) {
-    return "No text was found inside this figure (it may be a picture, or a drawing with its words outlined).";
-  }
-  if (node.labels_from === "ocr") {
-    return "Read from the picture by text recognition: a letter or number may be misread, so check against the image.";
-  }
-  return "Read from the PDF’s own text, so spelling and numbers are exact.";
+export function figureWordsNote(node: { labels_from?: string }): string {
+  return node.labels_from === "ocr"
+    ? "Read from the picture by text recognition: a letter or number may be misread, so check against the image."
+    : "Read from the PDF’s own text, so spelling and numbers are exact.";
 }
 
 /** Short name used in lists: "Figure 3: Training loss falls…". */
