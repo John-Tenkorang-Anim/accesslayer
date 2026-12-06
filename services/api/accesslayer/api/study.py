@@ -1,12 +1,14 @@
 """Study tools: the reader's own layer on top of a document.
 
-    GET    /documents/{id}/annotations          highlights and notes
+    GET    /documents/{id}/annotations          highlights and notes (start == end == 0:
+                                                a note on a passage, with nothing highlighted)
     POST   /documents/{id}/annotations
     PATCH  /documents/{id}/annotations/{aid}    change the note or color
     DELETE /documents/{id}/annotations/{aid}
 
     POST   /documents/{id}/explain              a passage (or the whole paper) at a reading level
     POST   /documents/{id}/ask                  a question about the paper (web search optional)
+    POST   /documents/{id}/practice             practice questions on the paper or one section
 
 Explain and ask send text to the configured AI provider, so they only work
 when the operator has enabled one, and only when a reader asks: each request
@@ -15,15 +17,20 @@ is one deliberate click. Nothing is sent in the background.
 
 from __future__ import annotations
 
-import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from accesslayer.ai.gateway import ModelGateway, StudyResult, build_gateway
-from accesslayer.ai.types import AskRequest, ChatTurn, ExplainRequest, ReadingLevel
+from accesslayer.ai.gateway import ModelGateway, StudyResult, shared_gateway
+from accesslayer.ai.types import (
+    AskRequest,
+    ChatTurn,
+    ExplainRequest,
+    PracticeRequest,
+    ReadingLevel,
+)
 from accesslayer.api.routes import (
     SessionDep,
     SettingsDep,
@@ -34,7 +41,7 @@ from accesslayer.api.routes import (
 from accesslayer.config import Settings
 from accesslayer.db import Annotation, Document, JobState, new_id, utcnow
 from accesslayer.ir.schema import SemanticDocument
-from accesslayer.ir.text import document_text, node_text, section_context
+from accesslayer.ir.text import document_text, node_text, section_context, study_passages
 from accesslayer.storage import Storage, semantic_key
 
 router = APIRouter()
@@ -43,17 +50,9 @@ Color = Literal["yellow", "green", "blue", "pink", "purple"]
 
 # --- Dependencies -------------------------------------------------------------------
 
-_gateway_lock = threading.Lock()
-_gateways: dict[str, ModelGateway | None] = {}
-
 
 def get_gateway(settings: SettingsDep) -> ModelGateway | None:
-    """One gateway (and HTTP client) per provider configuration, reused across requests."""
-    key = f"{settings.model_provider}:{settings.anthropic_model}:{settings.model_effort}"
-    with _gateway_lock:
-        if key not in _gateways:
-            _gateways[key] = build_gateway(settings)
-        return _gateways[key]
+    return shared_gateway(settings)
 
 
 GatewayDep = Annotated[ModelGateway | None, Depends(get_gateway)]
@@ -63,8 +62,8 @@ def _require_ai(gateway: ModelGateway | None) -> ModelGateway:
     if gateway is None:
         raise _problem(
             503,
-            "AI help is turned off on this server. The person running AccessLayer can turn it "
-            "on with ACCESSLAYER_MODEL_PROVIDER=anthropic.",
+            "AI help is off: no model is connected. The person running AccessLayer can "
+            "connect one on the Settings page.",
         )
     return gateway
 
@@ -137,7 +136,11 @@ def create_annotation(
     if node is None:
         raise _problem(422, "That passage is not part of this document.")
     text = node_text(node)
-    if body.end <= body.start or body.end > len(text):
+    note = (body.note or "").strip() or None
+    pinned = body.start == body.end == 0
+    if pinned and note is None:
+        raise _problem(422, "Write a note first.")
+    if not pinned and (body.end <= body.start or body.end > len(text)):
         raise _problem(422, "The selected text could not be found in that passage.")
 
     annotation = Annotation(
@@ -146,9 +149,11 @@ def create_annotation(
         node_id=body.node_id,
         start=body.start,
         end=body.end,
-        quote=text[body.start : body.end],  # trust the document, not the client
+        # Trust the document, not the client. A note pinned to a passage (an
+        # empty range) keeps the passage's opening words, to show what it is about.
+        quote=text[:200] if pinned else text[body.start : body.end],
         color=body.color,
-        note=(body.note or "").strip() or None,
+        note=note,
     )
     session.add(annotation)
     session.flush()
@@ -288,3 +293,47 @@ def ask(
 
 def _web_search_allowed(settings: Settings) -> bool:
     return settings.ai_web_search
+
+
+# --- Practice questions -----------------------------------------------------------------
+
+
+class PracticeIn(BaseModel):
+    node_id: str | None = Field(
+        default=None, max_length=40, description="A section heading; omit for the whole paper."
+    )
+    level: ReadingLevel = "high_school"
+    count: int = Field(default=5, ge=1, le=10)
+    avoid: list[str] = Field(default_factory=list, max_length=60)
+
+
+@router.post("/documents/{document_id}/practice", response_model=StudyResult)
+def practice(
+    document_id: str,
+    body: PracticeIn,
+    session: SessionDep,
+    storage: StorageDep,
+    gateway: GatewayDep,
+) -> StudyResult:
+    gateway = _require_ai(gateway)
+    document = _get_document(session, document_id)
+    ir = _load_ir(document, storage)
+    passages = study_passages(ir, body.node_id)
+    if not passages:
+        raise _problem(422, "There is no text in that part of the document to practise on.")
+    req = PracticeRequest(
+        level=body.level,
+        document_title=ir.title,
+        passages=tuple(passages),
+        count=body.count,
+        avoid=tuple(q[:300] for q in body.avoid),
+    )
+    result = gateway.practice(document_id=document.id, node_id=body.node_id, req=req)
+    if result is None:
+        raise _problem(502, _UNAVAILABLE)
+    # Keep only questions tied to a real passage, so every answer can be checked.
+    known = {pid for pid, _ in passages}
+    questions = [q for q in result.output.get("questions", []) if q.get("passage_id") in known]
+    if not questions:
+        raise _problem(502, _UNAVAILABLE)
+    return result.model_copy(update={"output": {"questions": questions}})

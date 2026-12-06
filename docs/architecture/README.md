@@ -115,9 +115,15 @@ pipeline ─▶ AIEnricher ─▶ ModelGateway ─▶ ModelProvider (AnthropicPr
                                └─ failure isolation: refused/failed → None, document still ships
 ```
 
-- **Opt-in twice.** The operator enables a provider
-  (`ACCESSLAYER_MODEL_PROVIDER=anthropic`), and the uploader ticks a box that
-  says exactly what is sent.
+- **Opt-in twice.** The operator connects a model, and the uploader ticks a
+  box that says exactly what is sent. A model is connected either on the
+  Settings page (`/settings/ai`: the key is checked with Anthropic's free
+  models endpoint, saved owner-only as `ai-connection.json` in the data
+  folder, and never returned; changes only from localhost or with
+  `ACCESSLAYER_ADMIN_TOKEN`) or by environment
+  (`ACCESSLAYER_MODEL_PROVIDER=anthropic`). `ai/connection.py` decides which
+  applies; `shared_gateway()` looks it up per request and per job, so a change
+  takes effect without a restart.
 - **Grounded.** Figure prompts include the caption, the text printed inside
   the figure, and the sentences that cite the figure. The prompt asks for
   uncertainty to be listed, not guessed past.
@@ -135,6 +141,7 @@ pipeline ─▶ AIEnricher ─▶ ModelGateway ─▶ ModelProvider (AnthropicPr
 ```
 reader ─▶ POST /documents/{id}/explain ─▶ ModelGateway.explain ─▶ provider (cached by passage + level)
 reader ─▶ POST /documents/{id}/ask     ─▶ ModelGateway.ask     ─▶ provider (+ optional web search; never cached)
+reader ─▶ POST /documents/{id}/practice ─▶ ModelGateway.practice ─▶ provider (cached by passages + level)
 ```
 
 - The reader picks the passage; the server takes its text and the
@@ -142,6 +149,18 @@ reader ─▶ POST /documents/{id}/ask     ─▶ ModelGateway.ask     ─▶ pr
   pipeline extracted, not from what a client sends.
 - Highlights and notes (`/documents/{id}/annotations`) are anchored to a node
   id plus character offsets in that node's text; the quote is read from the IR.
+  An empty range (0, 0) with a note is a note about that passage or section,
+  with nothing highlighted.
+- Practice questions are written from the passages of one section (or the
+  whole paper), each sent with its node id. The model must name the passage
+  that answers each question; any question naming an unknown passage is
+  dropped, so every card links to real text. Cards and their review schedule
+  are kept in the browser.
+- References: the pipeline gathers everything under a "References" heading,
+  including the entries the classifier mistook for footnotes at the foot of a
+  page, puts the pieces back in page and column order, then splits entries.
+  The reader matches citations ("[12]", "(Smith et al., 2020)") to entries in
+  `lib/citations.ts`, only when every number or name-and-year is in the list.
 - Both responses are structured (Pydantic) and shown labeled as AI-written.
 
 ## Reliability

@@ -62,6 +62,17 @@ class ExplainRequest:
 
 
 @dataclass(frozen=True)
+class PracticeRequest:
+    level: ReadingLevel
+    document_title: str
+    passages: tuple[tuple[str, str], ...]
+    """(passage id, text) pairs, in reading order: what the questions may be about."""
+    count: int = 5
+    avoid: tuple[str, ...] = ()
+    """Questions the reader already has, so new ones are different."""
+
+
+@dataclass(frozen=True)
 class ChatTurn:
     role: Literal["user", "assistant"]
     text: str
@@ -119,6 +130,16 @@ class Explanation(BaseModel):
     key_terms: list[Term] = Field(
         description="Up to five words from the passage that the reader may not know."
     )
+
+
+class PracticeQuestion(BaseModel):
+    question: str = Field(description="A question a reader can answer from the passage alone.")
+    answer: str = Field(description="A short answer, in the passage's own terms.")
+    passage_id: str = Field(description="The id of the passage that holds the answer.")
+
+
+class PracticeSet(BaseModel):
+    questions: list[PracticeQuestion]
 
 
 class Source(BaseModel):

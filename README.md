@@ -28,13 +28,15 @@ Other commands: `make test` (all tests, including browser accessibility checks),
 
 ### Optional: AI help (explanations, questions, figure descriptions)
 
-Off by default. To turn it on, copy `.env.example` to `.env` and set:
+Off by default. The easiest way to turn it on: open **Settings** in the app
+and paste an Anthropic API key. AccessLayer checks it with Anthropic (a free
+request), keeps it on the server only (never sent back to a page), and uses it
+at once. Changes are accepted only from the computer running the API, unless
+you set `ACCESSLAYER_ADMIN_TOKEN`.
 
-```bash
-ACCESSLAYER_MODEL_PROVIDER=anthropic
-```
-
-For credentials, run `ant auth login` (or set `ANTHROPIC_API_KEY`). Then:
+Or configure the server: copy `.env.example` to `.env` and set
+`ACCESSLAYER_MODEL_PROVIDER=anthropic`, with credentials from `ant auth login`
+(or `ANTHROPIC_API_KEY`). Then:
 
 - In the reader, **Explain** rewrites any passage, figure or table at the
   reading level you pick (Grade 1, Grade 5, High school, University), and

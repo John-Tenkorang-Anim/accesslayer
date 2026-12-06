@@ -39,6 +39,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from accesslayer.ai import connection
 from accesslayer.api.schemas import (
     DocumentDetail,
     DocumentSummary,
@@ -131,10 +132,11 @@ def health() -> dict[str, str]:
 
 @router.get("/config", response_model=ServerConfig)
 def config(settings: SettingsDep) -> ServerConfig:
+    connected = connection.current(settings) is not None
     return ServerConfig(
-        ai_available=settings.ai_enabled,
-        ai_provider="Anthropic (Claude)" if settings.model_provider == "anthropic" else None,
-        web_search=settings.ai_enabled and settings.ai_web_search,
+        ai_available=connected,
+        ai_provider="Anthropic (Claude)" if connected else None,
+        web_search=connected and settings.ai_web_search,
         max_upload_mb=settings.max_upload_mb,
         max_pages=settings.max_pages,
     )
@@ -179,7 +181,7 @@ async def upload_document(
         filename=filename,
         size_bytes=len(data),
         sha256=hashlib.sha256(data).hexdigest(),
-        ai_enabled=use_ai and settings.ai_enabled,
+        ai_enabled=use_ai and connection.current(settings) is not None,
         status=JobState.QUEUED,
     )
     storage.put(original_key(document.id), pdf_bytes)

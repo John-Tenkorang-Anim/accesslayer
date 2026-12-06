@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from accesslayer import __version__
+from accesslayer.ai import connection
+from accesslayer.api.ai_settings import router as ai_settings_router
 from accesslayer.api.routes import router
 from accesslayer.api.study import router as study_router
 from accesslayer.config import get_settings
@@ -32,7 +34,12 @@ async def lifespan(_app: FastAPI):
         from accesslayer.jobs.worker import start_embedded_worker
 
         worker = start_embedded_worker()
-    log.info("AccessLayer API %s ready (AI provider: %s)", __version__, settings.model_provider)
+    conn = connection.current(settings)
+    log.info(
+        "AccessLayer API %s ready (AI: %s)",
+        __version__,
+        f"{conn.model}, connected in the {conn.source}" if conn else "not connected",
+    )
     yield
     if worker is not None:
         worker.stop()
@@ -61,6 +68,7 @@ def create_app() -> FastAPI:
 
     app.include_router(router)
     app.include_router(study_router)
+    app.include_router(ai_settings_router)
     return app
 
 

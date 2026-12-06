@@ -82,3 +82,41 @@ def section_context(doc: SemanticDocument, node_id: str, limit: int = CONTEXT_LI
         end += 1
     text = "\n".join(_render(n) for n in nodes[start:end]).strip()
     return text[:limit]
+
+
+def study_passages(
+    doc: SemanticDocument, heading_id: str | None = None, limit: int = 40_000
+) -> list[tuple[str, str]]:
+    """(id, text) of the passages worth studying: the whole paper, or one section.
+
+    Paragraphs, lists and figure and table captions. Author lists, references
+    and footnotes are left out: nobody needs to be quizzed on them.
+    """
+    nodes = doc.nodes
+    if heading_id is not None:
+        start = next((i for i, n in enumerate(nodes) if n.id == heading_id), None)
+        if start is None or not isinstance(nodes[start], Heading):
+            return []
+        level = nodes[start].level
+        end = start + 1
+        while end < len(nodes) and not (
+            isinstance(nodes[end], Heading) and nodes[end].level <= level
+        ):
+            end += 1
+        nodes = nodes[start + 1 : end]
+    out: list[tuple[str, str]] = []
+    size = 0
+    for node in nodes:
+        if isinstance(node, Paragraph) and node.role != "authors":
+            text = node.text
+        elif isinstance(node, ListBlock) and node.role == "body":
+            text = "\n".join(node.items)
+        elif isinstance(node, Figure | Table) and node.caption:
+            text = node.caption
+        else:
+            continue
+        if size + len(text) > limit:
+            break
+        out.append((node.id, text))
+        size += len(text)
+    return out

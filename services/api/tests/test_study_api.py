@@ -168,7 +168,7 @@ def test_ai_off_gives_a_clear_message():
         doc_id, _ = ready_document(client)
         r = client.post(f"/documents/{doc_id}/explain", json={})
         assert r.status_code == 503
-        assert "turned off" in r.json()["detail"]
+        assert "Settings page" in r.json()["detail"]
 
 
 def test_figure_is_served_as_svg_not_a_screenshot(client):
@@ -182,3 +182,55 @@ def test_figure_is_served_as_svg_not_a_screenshot(client):
     # Second request comes from the stored export.
     assert client.get(f"/documents/{doc_id}/figures/{fig['id']}").content == r.content
     assert client.get(f"/documents/{doc_id}/figures/../x").status_code == 404
+
+
+def test_practice_questions_point_at_real_passages(client, provider):
+    from accesslayer.ai.types import PracticeQuestion, PracticeSet
+
+    def practice(req):
+        provider.practice_requests = [*getattr(provider, "practice_requests", []), req]
+        first = req.passages[0][0]
+        return ModelCall(
+            output=PracticeSet(
+                questions=[
+                    PracticeQuestion(
+                        question="What is measured?", answer="Exposure.", passage_id=first
+                    ),
+                    PracticeQuestion(question="Made up?", answer="No.", passage_id="n_missing"),
+                ]
+            ),
+            model=provider.model,
+            latency_ms=5.0,
+        )
+
+    provider.practice = practice
+    doc_id, ir = ready_document(client)
+    heading = next(n for n in ir["nodes"] if n["type"] == "heading")
+    r = client.post(
+        f"/documents/{doc_id}/practice",
+        json={"node_id": heading["id"], "avoid": ["Old question?"]},
+    )
+    assert r.status_code == 200, r.text
+    questions = r.json()["output"]["questions"]
+    assert [q["question"] for q in questions] == ["What is measured?"]
+    req = provider.practice_requests[0]
+    assert req.avoid == ("Old question?",)
+    ids = {n["id"] for n in ir["nodes"]}
+    assert all(pid in ids for pid, _ in req.passages)
+    assert not any(pid == heading["id"] for pid, _ in req.passages)
+
+
+def test_a_note_can_be_pinned_to_a_section_without_highlighting(client):
+    doc_id, ir = ready_document(client)
+    heading = next(n for n in ir["nodes"] if n["type"] == "heading")
+    url = f"/documents/{doc_id}/annotations"
+    empty = client.post(url, json={"node_id": heading["id"], "start": 0, "end": 0, "quote": ""})
+    assert empty.status_code == 422
+    r = client.post(
+        url,
+        json={"node_id": heading["id"], "start": 0, "end": 0, "quote": "", "note": "Reread this."},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["note"] == "Reread this." and body["start"] == body["end"] == 0
+    assert body["quote"] == heading["text"][:200]

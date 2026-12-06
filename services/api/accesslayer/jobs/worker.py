@@ -15,7 +15,7 @@ import threading
 import time
 
 from accesslayer.ai.enrich import AIEnricher
-from accesslayer.ai.gateway import build_gateway
+from accesslayer.ai.gateway import shared_gateway
 from accesslayer.config import get_settings
 from accesslayer.db import Document, Job, JobState, init_db, session_scope
 from accesslayer.ir.validate import IRIntegrityError
@@ -84,7 +84,6 @@ class Worker:
         self.worker_id = (
             worker_id or f"{socket.gethostname()}:{os.getpid()}:{threading.get_ident()}"
         )
-        self.gateway = build_gateway(self.settings)
         self._stop = threading.Event()
 
     def stop(self) -> None:
@@ -123,9 +122,11 @@ class Worker:
         try:
             pdf_bytes = self.storage.get(original_key(document_id))
             enricher = None
-            if ai_enabled and self.gateway is not None:
+            # Looked up per job, so a model connected in the app is used at once.
+            gateway = shared_gateway(self.settings) if ai_enabled else None
+            if gateway is not None:
                 enricher = AIEnricher(
-                    self.gateway,
+                    gateway,
                     max_figures=self.settings.ai_max_figures_per_document,
                     max_equations=self.settings.ai_max_equations_per_document,
                     concurrency=self.settings.ai_concurrency,

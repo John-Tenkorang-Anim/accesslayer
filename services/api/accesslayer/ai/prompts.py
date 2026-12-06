@@ -19,6 +19,7 @@ FIGURE_PROMPT_VERSION = "figure-v1"
 EQUATION_PROMPT_VERSION = "equation-v1"
 EXPLAIN_PROMPT_VERSION = "explain-v1"
 ASK_PROMPT_VERSION = "ask-v1"
+PRACTICE_PROMPT_VERSION = "practice-v1"
 
 FIGURE_SYSTEM = """\
 You describe figures from academic documents for students who cannot see them, \
@@ -137,3 +138,38 @@ def ask_user_text(req: AskRequest) -> str:
         f"I am asking about this part:\n<passage>\n{req.focus}\n</passage>\n\n" if req.focus else ""
     )
     return f"(Answer for {READING_LEVELS[req.level]}.)\n\n{focus}{req.question}"
+
+
+# --- Practice questions -------------------------------------------------------------
+
+PRACTICE_SYSTEM = """\
+You write practice questions that help someone remember and understand what \
+they read in a research paper. Each question must be answerable from one of the \
+passages you are given, and the answer must say what that passage says: no \
+outside facts, no numbers or claims the passage does not contain.
+
+Ask about what matters: the question the paper asks, what was done, what was \
+found, what a term means, why a step was needed, what a number shows. Mix \
+recall ("What does X stand for?") with understanding ("Why does ...?"). Avoid \
+trivia such as author names, years or page numbers, and avoid yes/no questions.
+
+Write for the reading level you are given. Keep answers to one or two plain \
+sentences. Give the id of the passage each answer comes from.\
+"""
+
+
+def practice_user_text(req) -> str:
+    passages = "\n".join(f'<passage id="{pid}">\n{text}\n</passage>' for pid, text in req.passages)
+    avoid = (
+        "The reader already has these questions; write different ones:\n"
+        + "\n".join(f"- {q}" for q in req.avoid)
+        + "\n\n"
+        if req.avoid
+        else ""
+    )
+    return (
+        f"Reader: {READING_LEVELS[req.level]}.\n"
+        f"Paper: {req.document_title}\n\n"
+        f"Write {req.count} practice questions about the passages below.\n\n"
+        f"{avoid}{passages}"
+    )

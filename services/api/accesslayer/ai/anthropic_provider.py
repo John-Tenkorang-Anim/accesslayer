@@ -1,8 +1,9 @@
 """ModelProvider implementation backed by Claude (Anthropic API).
 
-Credentials come from the environment (``ANTHROPIC_API_KEY``, or a profile
-from ``ant auth login``). Nothing here is called unless the operator sets
-``ACCESSLAYER_MODEL_PROVIDER=anthropic`` and the uploader opts in.
+Credentials are a key saved on the Settings page, or else the environment
+(``ANTHROPIC_API_KEY``, or a profile from ``ant auth login``); see
+``connection.py``. Nothing here is called unless a model is connected, and
+only for what a reader asks for or an uploader opts in to.
 """
 
 from __future__ import annotations
@@ -27,6 +28,8 @@ from accesslayer.ai.types import (
     ModelCall,
     ModelOutputError,
     ModelRefusal,
+    PracticeRequest,
+    PracticeSet,
     Source,
 )
 
@@ -41,10 +44,17 @@ _MAX_RESUMES = 3
 class AnthropicProvider:
     name = "anthropic"
 
-    def __init__(self, model: str, effort: str, client: anthropic.Anthropic | None = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        effort: str,
+        client: anthropic.Anthropic | None = None,
+        api_key: str | None = None,
+    ) -> None:
         self.model = model
         self.effort = effort
-        self._client = client or anthropic.Anthropic(max_retries=3, timeout=180.0)
+        # With no key given, the SDK finds credentials in the environment.
+        self._client = client or anthropic.Anthropic(api_key=api_key, max_retries=3, timeout=180.0)
 
     def describe_figure(self, req: FigureRequest) -> ModelCall[FigureDescription]:
         return self._call(
@@ -68,6 +78,14 @@ class AnthropicProvider:
             image_png=None,
             text=prompts.explain_user_text(req),
             output=Explanation,
+        )
+
+    def practice(self, req: PracticeRequest) -> ModelCall[PracticeSet]:
+        return self._call(
+            system=prompts.PRACTICE_SYSTEM,
+            image_png=None,
+            text=prompts.practice_user_text(req),
+            output=PracticeSet,
         )
 
     def ask(self, req: AskRequest) -> ModelCall[Answer]:

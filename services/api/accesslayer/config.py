@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     ai_web_search: bool = True
     """Let "Ask about this paper" search the web for background (the reader still opts in)."""
 
+    admin_token: str | None = None
+    """Needed to connect or remove an AI key from another computer. Without it,
+    only someone on the computer running the API (localhost) can."""
+
     # --- HTTP --------------------------------------------------------------
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     web_url: str = "http://localhost:3000"
@@ -73,10 +77,6 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
-
-    @property
-    def ai_enabled(self) -> bool:
-        return self.model_provider != "none"
 
 
 @lru_cache

@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from typing import Protocol
 
 from pydantic import BaseModel
@@ -34,6 +35,8 @@ from accesslayer.ai.types import (
     FigureRequest,
     ModelCall,
     ModelRefusal,
+    PracticeRequest,
+    PracticeSet,
 )
 from accesslayer.config import Settings
 from accesslayer.db import Prediction, new_id, session_scope
@@ -50,6 +53,7 @@ class ModelProvider(Protocol):
     def explain_equation(self, req: EquationRequest) -> ModelCall[EquationExplanation]: ...
     def explain(self, req: ExplainRequest) -> ModelCall[Explanation]: ...
     def ask(self, req: AskRequest) -> ModelCall[Answer]: ...
+    def practice(self, req: PracticeRequest) -> ModelCall[PracticeSet]: ...
 
 
 class StudyResult(BaseModel):
@@ -163,6 +167,27 @@ class ModelGateway:
             output_type=Explanation,
         )
         return self._study_result(result, prompts.EXPLAIN_PROMPT_VERSION)
+
+    def practice(
+        self, *, document_id: str, node_id: str | None, req: PracticeRequest
+    ) -> StudyResult | None:
+        key = _hash(
+            "practice",
+            self.provider.name,
+            self.provider.model,
+            prompts.PRACTICE_PROMPT_VERSION,
+            json.dumps([req.level, req.count, req.passages, req.avoid], ensure_ascii=False),
+        )
+        result = self._run(
+            task="practice",
+            prompt_version=prompts.PRACTICE_PROMPT_VERSION,
+            document_id=document_id,
+            node_id=node_id or "document",
+            input_hash=key,
+            call=lambda: self.provider.practice(req),
+            output_type=PracticeSet,
+        )
+        return self._study_result(result, prompts.PRACTICE_PROMPT_VERSION)
 
     def ask(self, *, document_id: str, req: AskRequest) -> StudyResult | None:
         # Answers depend on the conversation so far and on live web results,
@@ -285,8 +310,32 @@ def _record(**fields) -> str:
 
 
 def build_gateway(settings: Settings) -> ModelGateway | None:
-    if settings.model_provider == "anthropic":
-        from accesslayer.ai.anthropic_provider import AnthropicProvider
+    """A gateway for the connection in use (see ``connection.py``), or None when AI is off."""
+    from accesslayer.ai import connection
 
-        return ModelGateway(AnthropicProvider(settings.anthropic_model, settings.model_effort))
-    return None
+    conn = connection.current(settings)
+    if conn is None:
+        return None
+    from accesslayer.ai.anthropic_provider import AnthropicProvider
+
+    return ModelGateway(AnthropicProvider(conn.model, settings.model_effort, api_key=conn.api_key))
+
+
+_shared_lock = threading.Lock()
+_shared: dict[str, ModelGateway | None] = {}
+
+
+def shared_gateway(settings: Settings) -> ModelGateway | None:
+    """One gateway (and HTTP client) per connection, reused across requests and jobs.
+
+    Looked up on every use, so connecting, changing or removing a key in the
+    app takes effect at once, without restarting the server.
+    """
+    from accesslayer.ai import connection
+
+    conn = connection.current(settings)
+    key = f"{conn.fingerprint if conn else 'none'}:{settings.model_effort}"
+    with _shared_lock:
+        if key not in _shared:
+            _shared[key] = build_gateway(settings)
+        return _shared[key]
