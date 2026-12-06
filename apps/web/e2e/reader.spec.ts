@@ -50,7 +50,7 @@ async function uploadAndOpen(page: Page): Promise<string> {
 test("landing page and workspace are accessible and the skip link works", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Accessible versions of academic PDFs." }),
+    page.getByRole("heading", { level: 1, name: "Accessible versions of your documents." }),
   ).toBeVisible();
   await expectNoAxeViolations(page);
 

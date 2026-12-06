@@ -92,11 +92,12 @@ export default function LandingPage() {
         <section className="hero landing-inner" aria-labelledby="hero-title">
           <div className="hero-copy">
             <p className="eyebrow">Open source</p>
-            <h1 id="hero-title">Accessible versions of academic PDFs.</h1>
+            <h1 id="hero-title">Accessible versions of your documents.</h1>
             <p className="lead">
-              AccessLayer rebuilds a PDF as structured text: headings in order, real tables,
-              equations as MathML and figures with their captions. Read it with a screen reader,
-              at any size, or aloud.
+              AccessLayer rebuilds a paper, a book, a homework sheet or a résumé as structured
+              text: headings in order, real tables, equations as MathML, code you can edit and
+              run, and figures with their captions and the words printed in them. Read it with a
+              screen reader, at any size, or aloud.
             </p>
             <div className="hero-actions">
               <Link href="/workspace#upload" className="button">
@@ -106,8 +107,8 @@ export default function LandingPage() {
               <ExampleButton />
             </div>
             <p className="hint">
-              Academic PDFs today; e-books and text files work too. Nothing is sent to an AI
-              service unless you turn that on.
+              PDF, EPUB, MOBI, FB2, XPS and plain text. Nothing is sent to an AI service unless
+              you turn that on.
             </p>
           </div>
           <HeroVisual />
@@ -236,7 +237,7 @@ export default function LandingPage() {
           <Brand />
           <p>
             An experimental, open-source research project. Descriptions written by AI are
-            labelled, and the original PDF is one click away.
+            labelled, and the original document is one click away.
           </p>
         </div>
       </footer>
