@@ -218,39 +218,114 @@ def _extract_title(
 
 
 def _attach_captions(items: list[FlowItem], page: PageContent) -> None:
-    """Pair each caption with the closest figure/table of its kind on the page.
+    """Pair each caption with its figure/table on the page.
 
     Captions sit above, below, or beside (in the margin column next to) what
     they describe. A caption that runs on into the next column is joined first.
+
+    The nearest figure is not always the right one: in a stack of figures, a
+    figure caption (set below its figure) can be closer to the next figure's
+    top. Each page follows one convention, so both are tried, captions below
+    and captions above, and the one that pairs more captions wins (ties go to
+    the usual one: figure captions below, table captions above).
+
+    Short label text left between a figure and its caption (a legend set
+    under the plot) is part of the figure, not of the reading flow.
     """
     captions = [it for it in items if it.classified is not None and it.classified.kind == "caption"]
     for cap in captions:
         _join_caption_continuation(cap, items)
 
     max_distance = page.height * CAPTION_MAX_DISTANCE_SHARE
-    pairs: list[tuple[float, FlowItem, FlowItem]] = []
-    for cap in captions:
-        assert cap.classified is not None
-        wanted = cap.classified.caption_kind
-        for target in items:
-            if target.kind != wanted:
-                continue
+    for kind in ("figure", "table"):
+        mine = [
+            c for c in captions if c.classified is not None and c.classified.caption_kind == kind
+        ]
+        targets = [it for it in items if it.kind == kind]
+        if not mine or not targets:
+            continue
+        usual_below = kind == "figure"  # caption below its figure, above its table
+        options = [
+            _pair_captions(mine, targets, max_distance, caption_below=usual_below),
+            _pair_captions(mine, targets, max_distance, caption_below=not usual_below),
+        ]
+        pairs = max(options, key=len)  # the first (usual) wins a tie
+        for cap, target in pairs:
+            target.caption = cap.classified
+            items.remove(cap)
+            if kind == "figure":
+                _absorb_figure_text(target, cap, items)
+
+
+def _pair_captions(
+    captions: list[FlowItem], targets: list[FlowItem], max_distance: float, *, caption_below: bool
+) -> list[tuple[FlowItem, FlowItem]]:
+    """Greedy nearest pairing, preferring targets on the given side of the caption."""
+    scored: list[tuple[int, float, int, int]] = []
+    for ci, cap in enumerate(captions):
+        for ti, target in enumerate(targets):
             if cap.rect.horizontal_overlap(target.rect) > 0:
                 distance = cap.rect.vertical_gap(target.rect)
+                below = cap.rect.y0 >= target.rect.y1 - 2  # the caption is under the target
+                side = 0 if below == caption_below else 1
             elif _vertical_overlap(cap.rect, target.rect) > 0:
                 distance = _horizontal_gap(cap.rect, target.rect)  # a side caption
+                side = 0
             else:
                 continue
             if distance <= max_distance:
-                pairs.append((distance, cap, target))
-
-    used: set[int] = set()
-    for _, cap, target in sorted(pairs, key=lambda p: p[0]):
-        if id(cap) in used or id(target) in used:
+                scored.append((side, distance, ci, ti))
+    pairs: list[tuple[FlowItem, FlowItem]] = []
+    used_c: set[int] = set()
+    used_t: set[int] = set()
+    for _, _, ci, ti in sorted(scored):
+        if ci in used_c or ti in used_t:
             continue
-        target.caption = cap.classified
-        used.update({id(cap), id(target)})
-        items.remove(cap)
+        pairs.append((captions[ci], targets[ti]))
+        used_c.add(ci)
+        used_t.add(ti)
+    return pairs
+
+
+_LEGEND_MAX_WORDS = 6
+
+
+def _absorb_figure_text(figure: FlowItem, caption: FlowItem, items: list[FlowItem]) -> None:
+    """Move short labels between a figure and its caption into the figure.
+
+    Only when everything in that gap is label-like (a few words, no sentence),
+    so a paragraph set between them is never swallowed.
+    """
+    f, c = figure.rect, caption.rect
+    if c.y0 >= f.y1:
+        top, bottom = f.y1, c.y0
+    elif f.y0 >= c.y1:
+        top, bottom = c.y1, f.y0
+    else:
+        return
+    between = [
+        it
+        for it in items
+        if it is not figure
+        and it.rect.center[1] > top
+        and it.rect.center[1] < bottom
+        and it.rect.horizontal_overlap(f.union(c)) > 0
+    ]
+    if not between:
+        return
+    for it in between:
+        cl = it.classified
+        if it.kind != "text" or cl is None or cl.kind == "caption":
+            return
+        words = cl.text.split()
+        if len(words) > _LEGEND_MAX_WORDS or _TERMINAL.search(cl.text.strip()) and len(words) > 2:
+            return
+    assert figure.figure is not None
+    for it in between:
+        figure.rect = figure.rect.union(it.rect)
+        figure.figure.labels.append(it.classified.text)  # type: ignore[union-attr]
+        items.remove(it)
+    figure.figure.rect = figure.rect
 
 
 def _join_caption_continuation(cap: FlowItem, items: list[FlowItem]) -> None:

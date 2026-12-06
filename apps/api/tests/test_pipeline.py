@@ -148,3 +148,48 @@ def test_heading_levels_never_skip(paper):
     for heading in nodes_of(paper, Heading):
         assert heading.level <= previous + 1
         previous = heading.level
+
+
+def _stacked_figures_pdf() -> bytes:
+    """Two charts in one column, each captioned below, the first with a legend
+    under its plot. The first caption is nearer the second chart's top than its
+    own chart; it must still go with its own."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    x0, x1 = 60, 290
+    page.insert_text((x0, 50), "Results", fontsize=12, fontname="hebo")
+
+    def chart(top: float, bottom: float) -> None:
+        page.draw_rect(pymupdf.Rect(x0 + 20, top, x1, bottom), color=(0, 0, 0))
+        for i in range(6):
+            y = bottom - (i + 1) * (bottom - top) / 7
+            page.draw_line((x0 + 30 + i * 35, bottom - 5), (x0 + 60 + i * 35, y), color=(0, 0, 1))
+            page.insert_text((x0, bottom - i * 18), f"0.{i}", fontsize=6)
+
+    chart(70, 180)
+    for i, name in enumerate(["Ours", "Baseline", "Greedy"]):  # legend, 30pt under the plot
+        page.draw_line((x0 + 20 + i * 70, 213), (x0 + 30 + i * 70, 213), color=(1, 0, 0))
+        page.insert_text((x0 + 34 + i * 70, 216), name, fontsize=7)
+    page.insert_text((x0, 250), "Fig. 1. Accuracy against the budget for each method.", fontsize=8)
+    chart(254, 380)
+    page.insert_text((x0, 400), "Fig. 2. Cost against the budget for each method.", fontsize=8)
+    for k in range(6):
+        page.insert_text(
+            (x0, 440 + 12 * k), "The results show that the method works well here.", fontsize=10
+        )
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_stacked_figures_keep_their_own_captions_and_legend():
+    doc = run_pipeline(
+        document_id="s", pdf_bytes=_stacked_figures_pdf(), filename="s.pdf", max_pages=5
+    )
+    figures = nodes_of(doc, Figure)
+    assert [f.number for f in figures] == ["1", "2"]
+    assert all(f.region_detected for f in figures)
+    assert figures[0].caption.startswith("Fig. 1. Accuracy")
+    assert "Baseline" in " ".join(figures[0].labels)
+    flow = " ".join(n.text for n in doc.nodes if n.type in ("paragraph", "heading"))
+    assert "Baseline" not in flow
