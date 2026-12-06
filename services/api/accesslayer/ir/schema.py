@@ -143,6 +143,12 @@ class Table(_Node):
 class Equation(_Node):
     type: Literal["equation"] = "equation"
     number: str | None = None
+    """The printed number; "34–35" for a system whose rows are numbered one by one."""
+    row_numbers: list[str | None] = Field(default_factory=list)
+    """For such a system, each row's own number in order (None for an unnumbered row).
+
+    The rows' numbers are also typeset in ``mathml`` and ``tex``, beside their rows.
+    """
     text: str
     """The expression exactly as it appears in the PDF's text layer."""
     spoken: str
@@ -156,6 +162,20 @@ class Equation(_Node):
     explanation: GeneratedText | None = None
     symbols: list[SymbolDefinition] = Field(default_factory=list)
     """AI-provided symbol meanings; only present alongside ``explanation``."""
+
+
+class Code(_Node):
+    """A code listing, or the output it printed, exactly as the document shows it.
+
+    ``text`` keeps the indentation and blank lines. Readers may let people
+    edit and run a copy; the document's own text never changes.
+    """
+
+    type: Literal["code"] = "code"
+    text: str
+    language: str | None = None
+    """A guess from the code itself ("r", "python", ...); None when unsure."""
+    role: Literal["code", "output"] = "code"
 
 
 class Footnote(_Node):
@@ -181,7 +201,16 @@ class Notice(_Node):
 
 
 Node = Annotated[
-    Heading | Paragraph | ListBlock | Figure | Table | Equation | Footnote | PageMarker | Notice,
+    Heading
+    | Paragraph
+    | ListBlock
+    | Figure
+    | Table
+    | Equation
+    | Code
+    | Footnote
+    | PageMarker
+    | Notice,
     Field(discriminator="type"),
 ]
 

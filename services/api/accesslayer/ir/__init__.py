@@ -1,6 +1,7 @@
 from accesslayer.ir.schema import (
     SCHEMA_VERSION,
     BBox,
+    Code,
     Equation,
     Figure,
     Footnote,
@@ -22,6 +23,7 @@ from accesslayer.ir.validate import IRIntegrityError, validate
 __all__ = [
     "SCHEMA_VERSION",
     "BBox",
+    "Code",
     "Equation",
     "Figure",
     "Footnote",

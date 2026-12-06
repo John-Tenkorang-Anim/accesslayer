@@ -109,7 +109,7 @@ type StudyState = {
   chat: ChatMessage[];
   askFocus: AskFocus;
   setAskFocus: (focus: AskFocus) => void;
-  ask: (question: string, webSearch: boolean) => Promise<void>;
+  ask: (question: string, webSearch: boolean, focus?: AskFocus) => Promise<void>;
   asking: boolean;
 
   workspace: string;
@@ -474,12 +474,15 @@ export function StudyProvider({
   );
 
   const ask = useCallback(
-    async (question: string, webSearch: boolean) => {
+    async (question: string, webSearch: boolean, focusOverride?: AskFocus) => {
       const history = chat
         .filter((m) => !m.error)
         .slice(-10)
         .map(({ role, text }) => ({ role, text }));
-      const focus = askFocus;
+      // A block can ask about something of its own (e.g. edited code) without
+      // the person choosing it first.
+      const focus = focusOverride !== undefined ? focusOverride : askFocus;
+      if (focusOverride !== undefined) setAskFocus(focusOverride);
       setChat((all) => [...all, { role: "user", text: question, focus: focus?.quote ?? null }]);
       setAsking(true);
       try {

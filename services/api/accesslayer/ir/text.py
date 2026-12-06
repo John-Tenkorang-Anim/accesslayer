@@ -8,6 +8,7 @@ Page markers and notices are left out; they are about the PDF, not the paper.
 from __future__ import annotations
 
 from accesslayer.ir.schema import (
+    Code,
     Equation,
     Figure,
     Footnote,
@@ -43,6 +44,14 @@ def node_text(node: Node) -> str:
             return "\n".join([node.caption or "Table", *rows])
         case Equation():
             return f"Equation {node.number or ''}: {node.text}".strip()
+        case Code():
+            fence = "```"
+            kind = (
+                "Printed output"
+                if node.role == "output"
+                else f"Code ({node.language or 'unknown language'})"
+            )
+            return f"{kind}:\n{fence}{node.language or ''}\n{node.text}\n{fence}"
     return ""
 
 

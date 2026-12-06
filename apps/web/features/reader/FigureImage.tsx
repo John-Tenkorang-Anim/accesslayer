@@ -5,14 +5,61 @@
  * full-screen viewer.
  *
  * The image is the figure itself (SVG for drawings, the original picture
- * otherwise), on a white "paper" surface so it reads well in any theme, and
+ * otherwise), set straight on the page like the text around it: a chart's
+ * white background takes on the page's colour, and in a dark theme a drawing
+ * is shown light-on-dark, as the text is. Photographs are left as they are.
+ * The full-size viewer always shows the original colours. The figure is
  * scaled to the reading column, so a small chart is not lost in empty space.
  * Pressing it, or "Open full size", opens the viewer: zoom with + and -,
  * close with Escape (focus returns to where it was).
  */
 
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+type Look = "drawing" | "photo";
+
+/**
+ * Is this a drawing (mostly a plain light background: a chart, a diagram) or a
+ * photograph? Read from a small copy of the image. If the image can't be read
+ * (another site that does not allow it), it is treated as a photograph and
+ * left untouched.
+ */
+function useLook(src: string | null): Look | null {
+  const [look, setLook] = useState<Look | null>(null);
+  useEffect(() => {
+    if (!src) return;
+    let cancelled = false;
+    const probe = new Image();
+    probe.crossOrigin = "anonymous";
+    probe.onload = () => {
+      if (cancelled) return;
+      try {
+        const size = 48;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return setLook("photo");
+        ctx.drawImage(probe, 0, 0, size, size);
+        const data = ctx.getImageData(0, 0, size, size).data;
+        let plain = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+          if (a < 16 || (r > 232 && g > 232 && b > 232)) plain++;
+        }
+        setLook(plain / (size * size) > 0.4 ? "drawing" : "photo");
+      } catch {
+        setLook("photo");
+      }
+    };
+    probe.onerror = () => !cancelled && setLook("photo");
+    probe.src = src;
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+  return look;
+}
 
 const ZOOMS = [1, 1.5, 2, 3, 4];
 
@@ -36,6 +83,7 @@ export function FigureImage({
   const [zoom, setZoom] = useState(0);
   const [failed, setFailed] = useState(false);
   const showImage = src !== null && !failed;
+  const look = useLook(showImage ? src : null);
 
   const open = (from: HTMLElement) => {
     returnRef.current = from;
@@ -50,6 +98,7 @@ export function FigureImage({
         <button
           type="button"
           className="figure-frame"
+          data-look={look ?? undefined}
           onClick={(e) => open(e.currentTarget)}
           aria-label={`Enlarge ${label}`}
         >

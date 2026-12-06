@@ -10,6 +10,7 @@ import "@/styles/shell.css";
 import "@/styles/landing.css";
 import "@/styles/workspace.css";
 import "@/styles/reader.css";
+import "@/styles/code.css";
 import "@/styles/study.css";
 import "@/styles/explorer.css";
 import "@/styles/system.css";

@@ -43,7 +43,7 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
             </span>
           </ScrollArea>
         )}
-        {node.number && (
+        {node.number && !node.row_numbers?.length && (
           <span className="equation-number" aria-hidden="true">
             ({node.number})
           </span>

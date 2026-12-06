@@ -104,7 +104,7 @@ def extract_page(
         if Rect.from_any(info["bbox"]).width > 1
     ]
     try:
-        content.drawing_rects = _figure_drawings(page)
+        content.drawing_rects, content.panels = _figure_drawings(page, content.blocks)
     except Exception as exc:  # malformed drawing commands should not sink the page
         log.warning("Could not analyse drawings on page %s: %s", number, exc)
     return content
@@ -114,23 +114,42 @@ RULE_THICKNESS = 2.0
 RULE_MIN_LENGTH = 100.0
 
 
-def _figure_drawings(page: pymupdf.Page) -> list[Rect]:
+def _figure_drawings(page: pymupdf.Page, blocks: list[TextBlock]) -> tuple[list[Rect], list[Rect]]:
     """Cluster vector drawings into candidate figure regions.
 
-    Two kinds of drawing are left out first, because they are page layout and,
-    if kept, glue a chart to the text around it:
+    Three kinds of drawing are left out first, because they are page layout
+    and, if kept, glue a chart to the text around it or make text a picture:
 
     * long thin lines: column rules, the lines above and below an abstract;
-    * invisible white boxes that layout tools draw behind text blocks.
+    * invisible white boxes that layout tools draw behind text blocks;
+    * the shaded or framed box behind a code listing. These are returned as
+      the second list ("panels"), so the code inside can be read as code.
     """
-    drawings = [
-        d
-        for d in page.get_drawings()
-        if not _is_rule(Rect.from_any(d["rect"])) and not _is_invisible(d)
-    ]
+    lines = [line for block in blocks for line in block.lines if not line.rotated]
+    panels: list[Rect] = []
+    drawings = []
+    for d in page.get_drawings():
+        rect = Rect.from_any(d["rect"])
+        if _is_rule(rect) or _is_invisible(d):
+            continue
+        if _is_code_panel(d, rect, lines):
+            panels.append(rect)
+            continue
+        drawings.append(d)
     if not drawings:
-        return []
-    return [Rect.from_any(r) for r in page.cluster_drawings(drawings=drawings)]
+        return [], panels
+    return [Rect.from_any(r) for r in page.cluster_drawings(drawings=drawings)], panels
+
+
+def _is_code_panel(drawing: dict, rect: Rect, lines: list[Line]) -> bool:
+    """A plain box (shaded or outlined) whose text is mostly monospaced."""
+    if rect.width < 60 or rect.height < 8 or len(drawing.get("items", [])) > 16:
+        return False
+    if any(item[0] not in ("re", "l", "c", "qu") for item in drawing.get("items", [])):
+        return False
+    inside = [line for line in lines if rect.expand(1).contains_point(*line.rect.center)]
+    mono = [line for line in inside if line.mono]
+    return bool(mono) and len(mono) >= 0.6 * len(inside)
 
 
 def _is_white(color) -> bool:
@@ -166,7 +185,7 @@ def _lines_of(block: dict) -> list[Line]:
         chars = sum(len(s["text"].strip()) for s in visible)
         size_weights: dict[float, int] = {}
         font_weights: dict[str, int] = {}
-        bold_chars = italic_chars = math_chars = 0
+        bold_chars = italic_chars = math_chars = mono_chars = 0
         for span in visible:
             n = len(span["text"].strip())
             size = round(span["size"], 1)
@@ -180,6 +199,8 @@ def _lines_of(block: dict) -> list[Line]:
                 italic_chars += n
             if _MATH_FONT.search(font):
                 math_chars += n
+            if is_mono_span(span):
+                mono_chars += n
         main_size = max(size_weights, key=lambda k: size_weights[k])
         # The row's own size is that of its largest common type, not of its scripts.
         big = max(size_weights)
@@ -200,10 +221,58 @@ def _lines_of(block: dict) -> list[Line]:
                 font=max(font_weights, key=lambda k: font_weights[k]),
                 font_chars=font_weights,
                 runs=runs if any(style for _, style in runs) else [],
+                mono=mono_chars / chars > 0.8,
+                lead_bold=_lead_bold(spans),
             )
         )
     return lines
 
+
+_MONO_NAME = re.compile(
+    r"(mono|courier|consol|menlo|typewriter|inconsolata|CMTT|SFMT|lmtt|txtt|pcrr|"
+    r"source ?code|fira ?code|cascadia|jetbrains|hack\b|ubuntu ?mono|andale)",
+    re.I,
+)
+
+
+def is_mono_span(span: dict) -> bool:
+    """Set in a fixed-width font, by the PDF's own flag or by the font's name."""
+    return bool(span.get("flags", 0) & pymupdf.TEXT_FONT_MONOSPACED) or bool(
+        _MONO_NAME.search(span.get("font", ""))
+    )
+
+
+def _is_bold_span(span: dict) -> bool:
+    return bool(span.get("flags", 0) & pymupdf.TEXT_FONT_BOLD) or bool(
+        _BOLD_NAME.search(span.get("font", ""))
+    )
+
+
+def _lead_bold(spans: list[dict]) -> str:
+    """The bold words a line starts with, when the rest of it is not bold.
+
+    "PharmaBoard | Go, PostgreSQL" -> "PharmaBoard"; "Languages: Python" ->
+    "Languages:". Empty when the line starts in a regular weight or is bold
+    throughout (that is a bold line, not a bold lead).
+    """
+    lead: list[str] = []
+    rest = False
+    for span in spans:
+        text = span.get("text", "")
+        if not text.strip():
+            if lead:
+                lead.append(" ")
+            continue
+        if _is_bold_span(span) and not rest:
+            lead.append(text)
+        else:
+            rest = True
+            break
+    return "".join(lead).strip() if rest else ""
+
+
+COLUMN_GAP = 4.0
+"""In ems: a gap this wide inside one printed line separates two items."""
 
 _TALL_FONT = re.compile(r"CMEX|Extension|-Ex\b|txex|pxex", re.I)
 
@@ -460,7 +529,11 @@ def _span_runs(spans: list[dict], main_size: float) -> list[tuple[str, str | Non
             continue
         if previous is not None and last and not last[-1].isspace() and not text[0].isspace():
             gap = span["bbox"][0] - previous["bbox"][2]
-            if gap > max(span.get("size", 10), 1) * 0.17:
+            if gap > max(span.get("size", 10), 1) * COLUMN_GAP:
+                # Text pushed to the far side of the line (a date or place set
+                # flush right): a separate item, not the next word.
+                runs.append((" · ", None))
+            elif gap > max(span.get("size", 10), 1) * 0.17:
                 runs.append((" ", None))
         if "ǫ" in text and re.search(r"CMMI|Math", span.get("font", ""), re.I):
             text = text.replace("ǫ", "ϵ")  # a converter slip for TeX's \\epsilon
@@ -515,13 +588,52 @@ def _split_block(lines: list[Line], page: int, origin: TextOrigin) -> list[TextB
     current: list[Line] = []
     for line in lines:
         in_caption = bool(current) and _CAPTION_START.match(current[0].text) is not None
-        if current and not in_caption and _style_changes(current[-1], line):
+        if (
+            current
+            and not in_caption
+            and (_style_changes(current[-1], line) or _starts_new_item(current, line))
+        ):
             blocks.append(TextBlock(page=page, lines=current, origin=origin))
             current = []
         current.append(line)
     if current:
         blocks.append(TextBlock(page=page, lines=current, origin=origin))
     return blocks
+
+
+_BULLET_LINE = re.compile(r"^\s*[•◦▪‣∙·●○■□➢►✓✔]\s+")
+_ENDS_SENTENCE = re.compile(r"[.!?:;)\]”\"]$")
+
+
+def _starts_new_item(current: list[Line], line: Line) -> bool:
+    """Where a list or a new entry starts inside one PDF block.
+
+    * code and text never share a block;
+    * a bullet after lines of text starts a list ("Software Engineer" then
+      "• Built ...");
+    * after a list, a line back at the bullets' position ends it (the items'
+      own continuation lines are indented to their text);
+    * a line that starts with a bold lead ("Carmauto", "Languages:") starts a
+      new entry, when the line before it ended a sentence or was itself an
+      entry, or the lead is a label ending in a colon.
+    """
+    prev = current[-1]
+    if line.mono != prev.mono:
+        return True
+    bullet = _BULLET_LINE.match(line.text) is not None
+    in_list = _BULLET_LINE.match(current[0].text) is not None
+    if bullet:
+        return not in_list
+    if in_list:
+        return line.rect.x0 <= current[0].rect.x0 + 1.5
+    lead = line.lead_bold
+    if len(lead) >= 2 and not prev.mono:
+        return (
+            lead.endswith(":")
+            or bool(prev.lead_bold)
+            or _ENDS_SENTENCE.search(prev.text.strip()) is not None
+        )
+    return False
 
 
 def _style_changes(previous: Line, line: Line) -> bool:

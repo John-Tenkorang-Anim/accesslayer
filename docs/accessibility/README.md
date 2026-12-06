@@ -74,6 +74,23 @@ it, where the text mentions it, and its page in the original. The Visual
 Explorer shows the same on its own page, with the figure beside it. Data that
 was not recovered is said to be missing, never invented.
 
+**Code you can work with.** A listing is a labelled region ("R code, listing
+2, 14 lines") holding an editor that is a named textbox. Tab is left to the
+browser so keyboard users never get trapped; indent with Cmd/Ctrl+] and run
+with Cmd/Ctrl+Enter. Being edited is said in words ("Edited"), not only by
+colour; run progress and results are announced politely; errors keep their
+text. Printed output is a `figure` captioned "Printed output" with a focusable
+scrolling `pre`. Without JavaScript a listing is plain preformatted text.
+
+**Drawings sit on the page.** Figures have no card behind them. In dark and
+high-contrast themes, line drawings (mostly white) are inverted so their lines
+stay visible on the dark page; photographs are left as they are.
+
+**Aligned systems read in order.** An optimisation problem is one equation:
+its rows are a MathML table with the label ("max", "s.t."), the row and its
+own number in separate cells, so a screen reader moves through it row by row,
+and the spoken form says each row's number ("equation 47b: …").
+
 **References that stay out of the way.** Citation marks ("[12]") are small
 buttons named "Reference 12" that open the reference in a non-modal dialog;
 Escape returns focus to the mark. A reading preference hides them entirely,
@@ -118,6 +135,9 @@ visible.
 - Escape closes settings and focus returns to the button.
 - Settings persist across reloads.
 - The reader works with JavaScript disabled.
+- A code listing is an editable, labelled textbox; an edit is shown as
+  "Edited" with its changes, survives a reload, and "Restore original"
+  brings back the document's code.
 
 ## Manual checklist
 

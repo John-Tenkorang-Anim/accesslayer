@@ -22,7 +22,7 @@ from accesslayer.pipeline.math_speech import math_density
 from accesslayer.pipeline.primitives import PageContent, TextBlock, join_lines
 
 BlockKind = Literal[
-    "heading", "caption", "list", "footnote", "equation", "equation_number", "paragraph"
+    "heading", "caption", "list", "footnote", "equation", "equation_number", "paragraph", "entry"
 ]
 
 KNOWN_SECTIONS = re.compile(
@@ -72,6 +72,8 @@ class Classified:
     marker: str | None = None
     distinct: bool = False
     """Typeset unlike body text (see DocStats.is_distinct)."""
+    entry_details: str | None = None
+    """For an entry: the rest of its first line and its line of details."""
 
 
 def is_caption_text(text: str) -> bool:
@@ -79,22 +81,28 @@ def is_caption_text(text: str) -> bool:
 
 
 def body_font_size(pages: list[PageContent]) -> float:
-    """The font size that covers the most characters: the body text size."""
+    """The font size that covers the most characters: the body text size.
+
+    Code is left out: in a programming assignment it can outweigh the prose,
+    and every sentence would then look "larger than body text".
+    """
     weights: Counter[float] = Counter()
     for page in pages:
         for block in page.blocks:
             for line in block.lines:
-                weights[round(line.size * 2) / 2] += line.chars
+                if not line.mono:
+                    weights[round(line.size * 2) / 2] += line.chars
     return weights.most_common(1)[0][0] if weights else 10.0
 
 
 def body_font_name(pages: list[PageContent]) -> str:
-    """The font that covers the most characters: the body typeface."""
+    """The font that covers the most characters: the body typeface (code left out)."""
     weights: Counter[str] = Counter()
     for page in pages:
         for block in page.blocks:
             for line in block.lines:
-                weights[line.font] += line.chars
+                if not line.mono:
+                    weights[line.font] += line.chars
     return weights.most_common(1)[0][0] if weights else ""
 
 

@@ -32,6 +32,7 @@ from accesslayer.pipeline.artifacts import (
 )
 from accesslayer.pipeline.build import PageLayout, build_document
 from accesslayer.pipeline.classify import body_font_name, body_font_size
+from accesslayer.pipeline.code import find_code, finish_code
 from accesslayer.pipeline.display_math import FontNames, find_display_math
 from accesslayer.pipeline.extract import extract_page, open_pdf, page_needs_ocr, try_ocr_textpage
 from accesslayer.pipeline.figures import detect_figures
@@ -40,7 +41,7 @@ from accesslayer.pipeline.tables import detect_tables
 
 log = logging.getLogger(__name__)
 
-PIPELINE_VERSION = "0.3.0"
+PIPELINE_VERSION = "0.4.0"
 
 
 class Progress(Protocol):
@@ -131,8 +132,14 @@ def run_pipeline(
         layouts = []
         font_names = FontNames()
         for page, content in zip(pdf, pages, strict=True):
+            code = find_code(page, content) if not content.needs_ocr else []
+            code_rects = [c.rect for c in code]
             tables = detect_tables(page) if not content.ocr_unavailable else []
-            claimed = [t.rect for t in tables]
+            # A printed data frame is aligned like a table, but it is output: code wins.
+            tables = [
+                t for t in tables if not any(t.rect.overlap_ratio(r) > 0.5 for r in code_rects)
+            ]
+            claimed = [t.rect for t in tables] + code_rects
             equations = []
             if not content.needs_ocr:
                 equations = find_display_math(
@@ -147,8 +154,12 @@ def run_pipeline(
                 content, exclude=claimed + [e.rect for e in equations], body_size=body_size
             )
             layouts.append(
-                PageLayout(content=content, tables=tables, figures=figures, equations=equations)
+                PageLayout(
+                    content=content, tables=tables, figures=figures, equations=equations, code=code
+                )
             )
+
+        finish_code([region for layout in layouts for region in layout.code])
 
         # --- SEMANTIC_PROCESSING ------------------------------------------------------
         progress.enter(JobState.SEMANTIC_PROCESSING)

@@ -241,6 +241,19 @@ class Limits:
 
 
 @dataclass
+class System:
+    """Rows aligned on one column, as in an optimisation problem.
+
+    Each row is (label, content, number): the label ("max" with its
+    variables, "s.t.") sits right-aligned before the column, the content
+    left-aligned after it, and the row's own equation number (if any) at the
+    right. An indented continuation row starts with a quad.
+    """
+
+    rows: list[tuple[Row | None, Row, str | None]]
+
+
+@dataclass
 class Item:
     """Something placed on the page while parsing: a glyph or a built piece."""
 
@@ -273,6 +286,8 @@ class DisplayMath:
     spoken: str
     number: str | None = None
     lines: list[Line] = field(default_factory=list)
+    row_numbers: list[str | None] = field(default_factory=list)
+    """For a system whose rows are numbered one by one: each row's number."""
 
 
 # --- Finding display equations on a page ---------------------------------------------
@@ -576,16 +591,30 @@ def _group_lines(math_lines, number_lines, body_size: float, page_width: float, 
             if merged:
                 break
 
-    # Short fragments stacked against an equation: a lone denominator, a limit.
+    # Short fragments stacked against an equation: a lone denominator, a limit,
+    # "max" over its variables, a row of references ("(43), (44),") in a system.
     in_math = {id(line) for _, line in math_lines}
     for block, line in all_lines:
         text = line.text.strip()
-        if id(line) in in_math or len(text) > 6 or re.search(r"[A-Za-z]{3,}", text):
+        if id(line) in in_math or _NUMBER_ONLY.match(text):
             continue
-        if _NUMBER_ONLY.match(text):
+        fragment = len(text) <= 6 and not re.search(r"[A-Za-z]{3,}", text)
+        operator = text in _LIMIT_WORDS or text in ("arg max", "arg min")
+        references = _REFERENCE_ROW.match(text) is not None
+        if not (fragment or operator or references):
             continue
+        reach = 0.85 * body_size if references else 3
         for i, (rect, members) in enumerate(regions):
-            stacked = rect.horizontal_overlap(line.rect) > 0 and rect.vertical_gap(line.rect) < 3
+            if operator:
+                stacked = any(
+                    m.rect.horizontal_overlap(line.rect) > 0
+                    and 0 <= m.rect.y0 - line.rect.y1 + 0.5 * body_size < body_size
+                    for _, m in members
+                )
+            else:
+                stacked = (
+                    rect.horizontal_overlap(line.rect) > 0 and rect.vertical_gap(line.rect) < reach
+                )
             if stacked and _same_side(rect, line.rect, middle):
                 regions[i] = (rect.union(line.rect), [*members, (block, line)])
                 break
@@ -593,13 +622,20 @@ def _group_lines(math_lines, number_lines, body_size: float, page_width: float, 
     for block, line in number_lines:
         for i, (rect, members) in enumerate(regions):
             overlap = min(rect.y1, line.rect.y1) - max(rect.y0, line.rect.y0)
-            # Measure against the formula itself, not numbers already attached.
-            content_x1 = max(
-                (m.rect.x1 for _, m in members if not _NUMBER_ONLY.match(m.text.strip())),
-                default=rect.x1,
-            )
+            # Measure against the formula itself, not numbers already attached,
+            # and against its own row when the display has several.
+            formula = [m for _, m in members if not _NUMBER_ONLY.match(m.text.strip())]
+            level = [
+                m
+                for m in formula
+                if min(m.rect.y1, line.rect.y1) - max(m.rect.y0, line.rect.y0)
+                > 0.3 * line.rect.height
+            ]
+            content_x1 = max((m.rect.x1 for m in level or formula), default=rect.x1)
+            own = {id(m) for _, m in members}
             between = any(
                 other is not line
+                and id(other) not in own
                 and content_x1 < other.rect.x0 < line.rect.x0
                 and min(other.rect.y1, line.rect.y1) - max(other.rect.y0, line.rect.y0) > 0
                 for _, other in all_lines
@@ -613,7 +649,58 @@ def _group_lines(math_lines, number_lines, body_size: float, page_width: float, 
             if below and line.rect.x1 >= content_x1 - 2 and _same_side(rect, line.rect, middle):
                 regions[i] = (rect.union(line.rect), [*members, (block, line)])
                 break
-    return regions
+    return _join_systems(regions, body_size, middle)
+
+
+# "(43), (44)," or "(5), (17)": references to other equations, a row of a system.
+_REFERENCE_ROW = re.compile(r"^(?:" + _EQ_NUM + r"\s*,?\s*){2,}$|^" + _EQ_NUM + r"\s*,$")
+_SYSTEM_LABEL = re.compile(r"^(?:s\.\s?t\.|subject to|max|min|arg\s?max|arg\s?min)(?=\s|$)")
+
+
+def _join_systems(regions, body_size: float, middle: float):
+    """Join the parts of one aligned system that sit further apart than one equation.
+
+    An optimisation problem ("max ... s.t. ...") or a run of sub-numbered
+    rows ((47a), (47b), ...) is one display, even with room between its rows.
+    The parts share a left edge: the column the rows are aligned on.
+    """
+
+    def formula(members):
+        return [m for _, m in members if not _NUMBER_ONLY.match(m.text.strip())]
+
+    def stems(members):
+        found = set()
+        for _, m in members:
+            for number in re.findall(_EQ_NUM, m.text):
+                if number[-2].isalpha():
+                    found.add(number[1:-2])
+        return found
+
+    def labelled(members):
+        return any(_SYSTEM_LABEL.match(m.text.strip()) for m in formula(members))
+
+    out: list = []
+    for rect, members in sorted(regions, key=lambda r: r[0].y0):
+        target = None
+        for i in range(len(out) - 1, -1, -1):
+            above, above_members = out[i]
+            if not _same_side(above, rect, middle):
+                continue
+            gap = rect.y0 - above.y1
+            edge = any(
+                abs(a.rect.x0 - b.rect.x0) <= 1.5
+                for a in formula(above_members)
+                for b in formula(members)
+            )
+            system = labelled(above_members) or bool(stems(above_members) & stems(members))
+            if -0.5 * body_size <= gap <= 2.2 * body_size and edge and system:
+                target = i
+            break
+        if target is None:
+            out.append((rect, members))
+        else:
+            out[target] = (out[target][0].union(rect), out[target][1] + members)
+    return out
 
 
 def _belong_together(a: Rect, b: Rect, body_size: float, middle: float) -> bool:
@@ -1034,11 +1121,14 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
     if not rows:
         return []
 
+    bases = [base for base, _ in rows]
+    numbers = [(_snap(b, bases, main_size), n) for b, n in numbers]
+    if _is_system(rows, numbers):
+        return [_system(rows, numbers, main_size)]
+
     # One equation per number: rows up to and including a numbered row.
     groups: list[tuple[list[tuple[float, list[Item]]], str | None]] = []
     current: list[tuple[float, list[Item]]] = []
-    bases = [base for base, _ in rows]
-    numbers = [(_snap(b, bases, main_size), n) for b, n in numbers]
     for base, row_items in rows:
         current.append((base, row_items))
         number = next((n for b, n in numbers if abs(b - base) < 0.5 * main_size), None)
@@ -1059,10 +1149,13 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
         built = [_row(row_items, base) for base, row_items in group_rows]
         rect = _bounds([it for _, row_items in group_rows for it in row_items])
         node: object = built[0] if len(built) == 1 else built
+        # Rows set flush left on the page stay flush left; others are centred.
+        starts = [min(it.rect.x0 for it in row_items) for _, row_items in group_rows]
+        align = "left" if max(starts) - min(starts) <= 1.5 else "center"
         out.append(
             DisplayMath(
                 rect=rect,
-                mathml=to_mathml(node),
+                mathml=to_mathml(node, align=align),
                 latex=to_latex(node),
                 text=to_text(node),
                 spoken=to_speech(node),
@@ -1070,6 +1163,91 @@ def _build_equations(glyphs: list[Item], bars: list[Rect], body_size: float) -> 
             )
         )
     return out
+
+
+_SUBJECT_TO = re.compile(r"^(?:s\.\s?t\.?|subject\s+to)$")
+_LABEL_TEXT = re.compile(r"^(?:s\.\s?t\.?|subject\s+to|where|with)$")
+
+
+def _is_label(it: Item) -> bool:
+    """'max' with its variables below, or 's.t.': the label column of a system."""
+    node = it.node
+    if isinstance(node, Limits):
+        return isinstance(node.base, Tok) and node.base.text in _LIMIT_WORDS
+    if isinstance(node, Tok) and node.text.strip() in _LIMIT_WORDS:
+        return True
+    return isinstance(node, Tok) and _LABEL_TEXT.match(node.text.strip()) is not None
+
+
+def _is_system(rows: list[tuple[float, list[Item]]], numbers: list[tuple[float, str]]) -> bool:
+    """An optimisation problem, or rows numbered (47a), (47b), ...: one aligned display."""
+    if len(rows) < 2:
+        return False
+    led = sum(1 for _, items in rows if items and _is_label(min(items, key=lambda it: it.rect.x0)))
+    stems = [n[:-1] for _, n in numbers if n[-1:].isalpha()]
+    lettered = len(stems) >= 2 and len(set(stems)) == 1
+    return lettered or (led >= 1 and len(numbers) != 1 and _labels_a_column(rows))
+
+
+def _labels_a_column(rows: list[tuple[float, list[Item]]]) -> bool:
+    """True if a leading label sits left of where the other rows start ("s.t." before them)."""
+    starts = []
+    for _, items in rows:
+        ordered = sorted(items, key=lambda it: it.rect.x0)
+        content = [it for it in ordered if not _is_label(it)]
+        if content:
+            starts.append(content[0].rect.x0)
+    labels = [
+        min(items, key=lambda it: it.rect.x0)
+        for _, items in rows
+        if items and _is_label(min(items, key=lambda it: it.rect.x0))
+    ]
+    return bool(starts) and any(label.rect.x1 <= min(starts) + 1 for label in labels)
+
+
+def _system(
+    rows: list[tuple[float, list[Item]]], numbers: list[tuple[float, str]], size: float
+) -> DisplayMath:
+    def leading(ordered: list[Item], limit: float) -> int:
+        k = 0
+        while k < len(ordered) and _is_label(ordered[k]) and ordered[k].rect.x1 <= limit:
+            k += 1
+        return k
+
+    ordered_rows = [(base, sorted(items, key=lambda it: it.rect.x0)) for base, items in rows]
+    starts = [
+        round(ordered[k].rect.x0)
+        for _, ordered in ordered_rows
+        if (k := leading(ordered, float("inf"))) < len(ordered)
+    ]
+    # The column: where most rows start (a continuation row is indented from it).
+    column = min(starts, key=lambda x: (-sum(abs(x - y) <= 1.5 for y in starts), x))
+    # A label sits left of the column; "s.t." inside a row is part of its content.
+    split = []
+    for base, ordered in ordered_rows:
+        k = leading(ordered, column + 1)
+        split.append((base, ordered[:k], ordered[k:]))
+    out: list[tuple[Row | None, Row, str | None]] = []
+    for base, label, content in split:
+        built = _row(content, base) if content else Row()
+        if content and content[0].rect.x0 - column > 0.8 * size:
+            built = Row([Tok("mo", " "), *built.items])
+        number = next((n for b, n in numbers if abs(b - base) < 0.5 * size), None)
+        out.append((_row(label, base) if label else None, built, number))
+    node = System(out)
+    tagged = [n for _, _, n in out if n]
+    number = None
+    if tagged:
+        number = tagged[0] if len(tagged) == 1 else f"{tagged[0]}–{tagged[-1]}"
+    return DisplayMath(
+        rect=_bounds([it for _, items in rows for it in items]),
+        mathml=to_mathml(node),
+        latex=to_latex(node),
+        text=to_text(node),
+        spoken=to_speech(node),
+        number=number,
+        row_numbers=[n for _, _, n in out] if len(tagged) > 1 else [],
+    )
 
 
 def _snap(number_base: float, bases: list[float], size: float) -> float:
@@ -1154,8 +1332,30 @@ def _join_fences(glyphs: list[Item]) -> list[Item]:
     return others + joined
 
 
+_NEGATED = dict(zip("∈=⊂⊆≤≥∃≡∼", "∉≠⊄⊈≰≱∄≢≁", strict=True))
+
+
+def _negations(glyphs: list[Item]) -> list[Item]:
+    """TeX draws "∉" as "∈" with a slash laid over it: make it one symbol."""
+    slashes = [g for g in glyphs if g.text in ("/", "\u0338", "̸")]
+    if not slashes:
+        return glyphs
+    dropped: set[int] = set()
+    for slash in slashes:
+        for g in glyphs:
+            over = g.text in _NEGATED and g.rect.x0 - 1 <= slash.cx <= g.rect.x1 + 1
+            level = min(g.rect.y1, slash.rect.y1) - max(g.rect.y0, slash.rect.y0)
+            if over and level > 0.5 * g.rect.height:
+                g.text = _NEGATED[g.text]
+                g.node = Tok("mo", g.text)
+                dropped.add(id(slash))
+                break
+    return [g for g in glyphs if id(g) not in dropped]
+
+
 def _merge_tokens(glyphs: list[Item]) -> list[Item]:
     """Digits into numbers; upright letters into words ("log", "max", "comp")."""
+    glyphs = _negations(glyphs)
     out: list[Item] = []
     for g in sorted(glyphs, key=lambda g: (g.base if g.base is not None else g.rect.y0, g.rect.x0)):
         prev = out[-1] if out else None
@@ -1459,20 +1659,39 @@ def _grow(seed: list[Item], pool: list[Item]) -> list[Item]:
 
 def _limits(items: list[Item]) -> list[Item]:
     """Attach the small rows under and over Σ, Π, ∫ and max/min/lim."""
+    for it in items:
+        # "max" in the text font (when body and math share one) is the operator too.
+        if it.role in ("text", "textrun") and it.text.strip() in _LIMIT_WORDS:
+            it.role, it.text = "word", it.text.strip()
+            it.node = Tok("mi", it.text)
     ops = [it for it in items if it.role == "op" or (it.role == "word" and it.text in _LIMIT_WORDS)]
     ops.sort(key=lambda o: o.cx)
-    bounds = _limit_bounds(ops, items)
+    bounds_of: dict[tuple[int, ...], list[tuple[float, float]]] = {}
 
-    def nearest_op(it: Item) -> Item:
-        for op, (lo, hi) in zip(ops, bounds, strict=True):
+    def nearest_op(it: Item, op: Item) -> Item:
+        # Only operators on the same line as ``op``: in a system, sums on
+        # different rows line up in one column, and the upper one (handled
+        # first) takes its limits before the lower one can.
+        near = [o for o in ops if min(o.rect.y1, op.rect.y1) - max(o.rect.y0, op.rect.y0) > 0]
+        key = tuple(id(o) for o in near)
+        if key not in bounds_of:
+            bounds_of[key] = _limit_bounds(near, items)
+        for o, (lo, hi) in zip(near, bounds_of[key], strict=True):
             if lo <= it.cx < hi:
-                return op
-        return min(ops, key=lambda o: abs(o.cx - it.cx))
+                return o
+        return min(near, key=lambda o: abs(o.cx - it.cx))
 
-    for op in sorted(ops, key=lambda it: it.rect.x0):
+    for op in sorted(ops, key=lambda it: (it.rect.y0, it.rect.x0)):
         if op not in items:
             continue
-        others = [it for it in items if it is not op and it.role != "op" and nearest_op(it) is op]
+        if op.role == "op" and op.rect.height < 1.25 * op.size:
+            # A text-style operator (a short glyph, as in a line of text) sets
+            # its limits beside it as scripts; what is above or below it
+            # belongs to the rows around it.
+            continue
+        others = [
+            it for it in items if it is not op and it.role != "op" and nearest_op(it, op) is op
+        ]
         under = _limit_row(
             op,
             [
@@ -1492,7 +1711,8 @@ def _limits(items: list[Item]) -> list[Item]:
                     for it in others
                     if it.rect.y1 <= op.rect.y0 + 0.2 * op.size
                     and op.rect.y0 - it.rect.y1 < 0.6 * op.size
-                    and _small(it, op)
+                    # Script size: a full-size fraction above is the row before.
+                    and it.size <= op.size * 0.9
                 ],
             )
         if not under and not over:
@@ -1552,7 +1772,12 @@ def _limit_row(op: Item, candidates: list[Item]) -> list[Item]:
         for it in candidates:
             if id(it) in row:
                 continue
-            if -1 < it.rect.x0 - hi < 0.5 * it.size or -1 < lo - it.rect.x1 < 0.5 * it.size:
+            inside = lo - 1 <= it.rect.x0 and it.rect.x1 <= hi + 1
+            if (
+                inside
+                or -1 < it.rect.x0 - hi < 0.5 * it.size
+                or -1 < lo - it.rect.x1 < 0.5 * it.size
+            ):
                 row.add(id(it))
                 lo, hi = min(lo, it.rect.x0), max(hi, it.rect.x1)
                 changed = True
@@ -1661,19 +1886,45 @@ def _row(items: list[Item], base: float | None = None) -> Row:
 _MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 
 
-def to_mathml(node, display: bool = True) -> str:
-    body = (
-        '<mtable columnalign="left">'
-        + "".join(f"<mtr><mtd>{_ml(r)}</mtd></mtr>" for r in node)
-        + "</mtable>"
-        if isinstance(node, list)
-        else _ml(node)
-    )
+_CELL = '<mtd style="text-align:{align};padding:{pad}">'
+
+
+def to_mathml(node, display: bool = True, align: str = "center") -> str:
+    if isinstance(node, list):
+        cell = _CELL.format(align=align, pad="0.15em 0")
+        body = (
+            f'<mtable columnalign="{align}">'
+            + "".join(f"<mtr>{cell}{_ml(r)}</mtd></mtr>" for r in node)
+            + "</mtable>"
+        )
+    else:
+        body = _ml(node)
     mode = ' display="block"' if display else ""
     return f'<math xmlns="{_MATHML_NS}"{mode}>{body}</math>'
 
 
+def _ml_system(node: System) -> str:
+    labels = any(label for label, _, _ in node.rows)
+    numbers = any(number for _, _, number in node.rows)
+    left = _CELL.format(align="right", pad="0.3em 0.75em 0.3em 0")
+    middle = _CELL.format(align="left", pad="0.3em 0")
+    right = _CELL.format(align="right", pad="0.3em 0 0.3em 2em").replace(
+        "<mtd", '<mtd class="eq-tag"'
+    )
+    rows = []
+    for label, content, number in node.rows:
+        cells = f"{left}{_ml(label) if label else ''}</mtd>" if labels else ""
+        cells += f"{middle}{_ml(content)}</mtd>"
+        if numbers:
+            tag = f"<mtext>({html.escape(number)})</mtext>" if number else ""
+            cells += f"{right}{tag}</mtd>"
+        rows.append(f"<mtr>{cells}</mtr>")
+    return f'<mtable displaystyle="true">{"".join(rows)}</mtable>'
+
+
 def _ml(node) -> str:
+    if isinstance(node, System):
+        return _ml_system(node)
     if isinstance(node, Tok):
         text = html.escape(node.text)
         if node.kind == "mo":
@@ -1804,6 +2055,12 @@ for _ch, _word in SYMBOLS.items():
 
 
 def to_latex(node) -> str:
+    if isinstance(node, System):
+        rows = []
+        for label, content, number in node.rows:
+            row = (_tex(label) if label else "") + " & " + _tex(content)
+            rows.append(row + (r" & \text{(" + number + ")}" if number else ""))
+        return r"\begin{aligned}" + r" \\ ".join(rows) + r"\end{aligned}"
     if isinstance(node, list):
         return r"\begin{aligned}" + r" \\ ".join(_tex(r) for r in node) + r"\end{aligned}"
     return _tex(node)
@@ -1857,12 +2114,15 @@ def _pads(text: str) -> tuple[str, str]:
     if not _is_phrase(text):
         return "", ""
     stripped = text.strip()
+    if _SUBJECT_TO.match(stripped):
+        return "", " "  # "s.t. x ≥ 0": a space after, none before
     return (" " if stripped[:1].isalpha() else "", " " if stripped[-1:].isalnum() else "")
 
 
 def _is_phrase(text: str) -> bool:
     """Words that read as words ("for all", "if"), not a one-word label ("model")."""
-    return " " in text.strip() or text.strip() in _CONNECTIVES
+    stripped = text.strip()
+    return " " in stripped or stripped in _CONNECTIVES or bool(_SUBJECT_TO.match(stripped))
 
 
 def _tex(node) -> str:
@@ -1919,6 +2179,19 @@ def _group(node) -> str:
 
 def to_text(node) -> str:
     """A readable one-line form, used for search, notes and copying as text."""
+    if isinstance(node, System):
+        return "\n".join(
+            " ".join(
+                part
+                for part in (
+                    to_text(label) if label else "",
+                    to_text(content).strip(),
+                    f"({number})" if number else "",
+                )
+                if part
+            )
+            for label, content, number in node.rows
+        )
     if isinstance(node, list):
         return "\n".join(to_text(r) for r in node)
     if isinstance(node, Tok):
@@ -1999,6 +2272,19 @@ def _say_char(c: str) -> str:
 
 
 def _say(node) -> str:
+    if isinstance(node, System):
+        return "; next line: ".join(
+            " ".join(
+                part
+                for part in (
+                    f"equation {number}:" if number else "",
+                    _say(label) if label else "",
+                    _say(content),
+                )
+                if part
+            )
+            for label, content, number in node.rows
+        )
     if isinstance(node, list):
         return "; next line: ".join(_say(r) for r in node)
     if isinstance(node, Tok):

@@ -326,15 +326,36 @@ ul { padding-left: 1.25rem; }
 .figure-frame, button.figure-frame {
   display: block;
   width: 100%;
-  padding: 1.5rem;
-  background: var(--paper);
+  padding: 0.25rem 0;
+  background: transparent;
   border: 0;
-  border-radius: var(--radius-lg);
-  box-shadow: 0 0 0 1px var(--border), var(--shadow);
+  border-radius: var(--radius);
+  box-shadow: none;
   cursor: zoom-in;
   min-height: 0;
 }
-.figure-frame:hover, button.figure-frame:hover { background-color: var(--paper); box-shadow: 0 0 0 1px var(--border), var(--shadow-lg); }
+.figure-frame:hover, button.figure-frame:hover { background: transparent; }
+.figure-frame:hover img { opacity: 0.92; }
+/* Set on the page, not on a card: a white background takes the page's colour. */
+.figure-frame img { mix-blend-mode: multiply; transition: opacity 0.15s; }
+.figure-frame[data-look="photo"] img { mix-blend-mode: normal; border-radius: var(--radius); }
+/* In a dark theme a drawing is shown light-on-dark, like the text. */
+:root[data-theme="dark"] .figure-frame img,
+:root[data-theme="contrast"] .figure-frame img { mix-blend-mode: normal; border-radius: var(--radius); }
+:root[data-theme="dark"] .figure-frame[data-look="drawing"] img,
+:root[data-theme="contrast"] .figure-frame[data-look="drawing"] img {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: lighten;
+  border-radius: 0;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .figure-frame img { mix-blend-mode: normal; border-radius: var(--radius); }
+  :root[data-theme="system"] .figure-frame[data-look="drawing"] img {
+    filter: invert(1) hue-rotate(180deg);
+    mix-blend-mode: lighten;
+    border-radius: 0;
+  }
+}
 /* Scaled to the column, so a small chart is not lost in a big empty box. */
 .figure-frame img {
   display: block;
@@ -603,3 +624,5 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / 0.6); }
   padding: 0 0.2rem;
   font-variant-numeric: tabular-nums;
 }
+/* The number of each row of a numbered system ("(47a)"), set like other equation numbers */
+.equation-math mtd.eq-tag mtext { font-family: var(--font-sans); font-size: 0.73em; color: var(--muted); }

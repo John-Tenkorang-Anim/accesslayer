@@ -258,3 +258,81 @@
 :root[data-page-markers="hide"] .page-marker { display: none; }
 :root:not([data-tables="list"]) .table-list-view { display: none; }
 :root[data-tables="list"] .table-grid-view { display: none; }
+
+/* ---------- Code ----------
+   Quiet syntax colours in the spirit of Xcode's defaults: enough to tell a
+   keyword from a string at a glance, never louder than the prose. */
+:root {
+  --code-bg: rgb(0 0 0 / 0.035);
+  --code-gutter: #aeaeb2;
+  --code-active-line: rgb(0 0 0 / 0.025);
+  --code-selection: rgb(88 86 214 / 0.18);
+  --code-keyword: #9b2393;
+  --code-string: #c41a16;
+  --code-comment: #6c7680;
+  --code-number: #1c00cf;
+  --code-function: #326d74;
+  --code-type: #0b4f79;
+  --code-punctuation: #48484a;
+  --code-added: rgb(52 199 89 / 0.14);
+  --code-removed: rgb(255 59 48 / 0.1);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --code-bg: rgb(255 255 255 / 0.05);
+    --code-gutter: #636366;
+    --code-active-line: rgb(255 255 255 / 0.04);
+    --code-selection: rgb(125 122 255 / 0.3);
+    --code-keyword: #fc5fa3;
+    --code-string: #fc6a5d;
+    --code-comment: #7f8c98;
+    --code-number: #d0bf69;
+    --code-function: #67b7a4;
+    --code-type: #5dd8ff;
+    --code-punctuation: #c7c7cc;
+    --code-added: rgb(48 209 88 / 0.18);
+    --code-removed: rgb(255 69 58 / 0.18);
+  }
+}
+:root[data-theme="dark"] {
+  --code-bg: rgb(255 255 255 / 0.05);
+  --code-gutter: #636366;
+  --code-active-line: rgb(255 255 255 / 0.04);
+  --code-selection: rgb(125 122 255 / 0.3);
+  --code-keyword: #fc5fa3;
+  --code-string: #fc6a5d;
+  --code-comment: #7f8c98;
+  --code-number: #d0bf69;
+  --code-function: #67b7a4;
+  --code-type: #5dd8ff;
+  --code-punctuation: #c7c7cc;
+  --code-added: rgb(48 209 88 / 0.18);
+  --code-removed: rgb(255 69 58 / 0.18);
+}
+:root[data-theme="contrast"] {
+  --code-bg: #000000;
+  --code-gutter: #ffffff;
+  --code-active-line: rgb(255 255 255 / 0.08);
+  --code-selection: rgb(255 255 0 / 0.35);
+  --code-keyword: #ff9de2;
+  --code-string: #9dffb0;
+  --code-comment: #ffffff;
+  --code-number: #ffff00;
+  --code-function: #8ee8ff;
+  --code-type: #8ee8ff;
+  --code-punctuation: #ffffff;
+  --code-added: rgb(0 255 0 / 0.25);
+  --code-removed: rgb(255 0 0 / 0.3);
+}
+:root[data-theme="sepia"] {
+  --code-bg: rgb(91 70 54 / 0.06);
+  --code-gutter: #a89f91;
+  --code-active-line: rgb(91 70 54 / 0.04);
+  --code-keyword: #8a2b74;
+  --code-string: #a8321c;
+  --code-comment: #7a6e60;
+  --code-number: #3a2db0;
+  --code-function: #2f6a5f;
+  --code-type: #1f4d6b;
+  --code-punctuation: #5b4636;
+}

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from accesslayer.ir.schema import (
+    Code,
     Equation,
     Figure,
     Footnote,
@@ -46,6 +47,7 @@ from accesslayer.pipeline.classify import (
     body_font_size,
     classify,
 )
+from accesslayer.pipeline.code import CodeRegion, code_role
 from accesslayer.pipeline.display_math import DisplayMath
 from accesslayer.pipeline.figures import FigureRegion
 from accesslayer.pipeline.math_speech import speak
@@ -70,8 +72,9 @@ class FlowItem:
     """Something with a position on the page that takes part in reading order."""
 
     rect: Rect
-    kind: Literal["text", "table", "figure", "math"]
+    kind: Literal["text", "table", "figure", "math", "code"]
     classified: Classified | None = None
+    code: CodeRegion | None = None
     math: DisplayMath | None = None
     table: DetectedTable | None = None
     figure: FigureRegion | None = None
@@ -84,6 +87,7 @@ class PageLayout:
     tables: list[DetectedTable] = field(default_factory=list)
     figures: list[FigureRegion] = field(default_factory=list)
     equations: list[DisplayMath] = field(default_factory=list)
+    code: list[CodeRegion] = field(default_factory=list)
 
 
 @dataclass
@@ -96,6 +100,8 @@ class _Meta:
     italic: bool = False
     distinct: bool = False
     """Set in a typeface unlike the body text (bold, or another size)."""
+    entry: bool = False
+    """The name of an entry (a job, a project) in a list of entries, like a résumé."""
 
 
 class _Ids:
@@ -120,6 +126,7 @@ def build_document(
     ordered_pages = [_order_page(layout, stats) for layout in layouts]
 
     title = _extract_title(ordered_pages, layouts, stats) or fallback_title
+    _classify_code(layouts)
     for page_items, layout in zip(ordered_pages, layouts, strict=True):
         _attach_captions(page_items, layout.content)
 
@@ -130,6 +137,7 @@ def build_document(
         nodes.extend(_emit_page(page_items, layout.content, ids, meta))
 
     nodes = _merge_continuations(nodes)
+    nodes = _join_code_across_pages(nodes)
     nodes = _join_drop_caps(nodes)
     nodes = _merge_split_headings(nodes)
     nodes = _merge_lists(nodes)
@@ -181,7 +189,55 @@ def _order_page(layout: PageLayout, stats: DocStats) -> list[FlowItem]:
     items += [FlowItem(rect=t.rect, kind="table", table=t) for t in layout.tables]
     items += [FlowItem(rect=f.rect, kind="figure", figure=f) for f in layout.figures]
     items += [FlowItem(rect=e.rect, kind="math", math=e) for e in layout.equations]
-    return reading_order(items)
+    items += [FlowItem(rect=c.rect, kind="code", code=c) for c in layout.code]
+    ordered = reading_order(items)
+    _mark_entries(ordered)
+    return ordered
+
+
+_ENTRY_SEPARATORS = " |–—-:·,"
+
+
+def _mark_entries(items: list[FlowItem]) -> None:
+    """Find the names of entries in a list of entries (a résumé, a CV, a programme).
+
+    An entry is a short block that starts with bold words ("Carmauto",
+    "PharmaBoard | Go, PostgreSQL") and is followed by bullet points, perhaps
+    after one line of details ("Software Engineering Intern · Remote"). The
+    bold words become a heading, so each job or project is its own section
+    and can be found in the outline; the rest of the line stays as text.
+    """
+    for i, item in enumerate(items):
+        c = item.classified
+        if c is None or c.kind not in ("paragraph", "heading") or len(c.block.lines) > 3:
+            continue
+        lead = c.block.lines[0].lead_bold
+        if not lead or lead.endswith(":") or len(lead.split()) > 12:
+            continue
+        following = [it for it in items[i + 1 : i + 3] if it.classified is not None]
+        if not following:
+            continue
+        nxt = following[0].classified
+        assert nxt is not None
+        details: Classified | None = None
+        if nxt.kind != "list":
+            after = following[1].classified if len(following) > 1 else None
+            if nxt.kind != "paragraph" or len(nxt.block.lines) > 2 or after is None:
+                continue
+            if after.kind != "list":
+                continue
+            details = nxt
+        name = lead.strip(_ENTRY_SEPARATORS)
+        first = c.block.lines[0].text.strip()
+        parts = [first[len(lead) :].strip(_ENTRY_SEPARATORS) if first.startswith(lead) else ""]
+        parts += [line.text.strip() for line in c.block.lines[1:]]
+        rest = " · ".join(p for p in parts if p)
+        if details is not None:
+            rest = " · ".join(part for part in (rest, details.text) if part)
+            items.remove(following[0])
+        c.kind = "entry"
+        c.text = name
+        c.entry_details = rest or None
 
 
 # --- 3. Title ----------------------------------------------------------------------
@@ -206,13 +262,29 @@ def _extract_title(
         return None
     best = max(candidates, key=lambda it: it.classified.block.size)  # type: ignore[union-attr]
     ordered_pages[0].remove(best)
+    title = best.classified.block.text  # type: ignore[union-attr]
+    # A long title wraps: the next line, in the same type just below, is part of it.
+    size = best.classified.block.size  # type: ignore[union-attr]
+    rect = best.rect
+    for item in list(ordered_pages[0]):
+        c = item.classified
+        if (
+            c is not None
+            and abs(c.block.size - size) < 0.6
+            and 0 <= item.rect.y0 - rect.y1 < size
+            and item.rect.horizontal_overlap(rect) > 0
+        ):
+            title = join_lines([title, c.block.text])
+            rect = rect.union(item.rect)
+            ordered_pages[0].remove(item)
+    best.rect = rect
     # Labels printed above the title ("RESEARCH", "POLITICAL SCIENCE") are not
     # section headings: outlining them would put them before the paper starts.
     for item in ordered_pages[0]:
         c = item.classified
         if c is not None and c.kind == "heading" and item.rect.y1 <= best.rect.y0:
             c.kind = "paragraph"
-    return best.classified.block.text  # type: ignore[union-attr]
+    return title
 
 
 # --- 4. Captions ------------------------------------------------------------------
@@ -411,10 +483,31 @@ def _emit_page(
         )
 
     for item in items:
+        c = item.classified
+        if c is not None and c.kind == "entry":
+            nodes.extend(_entry_nodes(item, page, ids, meta))
+            continue
         node = _node_for(item, page, ids, meta, previous=nodes[-1])
         if node is not None:
             nodes.append(node)
     return nodes
+
+
+def _entry_nodes(
+    item: FlowItem, page: PageContent, ids: _Ids, meta: dict[str, _Meta]
+) -> list[Node]:
+    c = item.classified
+    assert c is not None
+    source = [item.rect.to_source(page.number)]
+    common = {"source": source, "confidence": 0.7, "origin": c.block.origin}
+    heading_id = ids()
+    meta[heading_id] = _Meta(size=c.block.size, page=page.number, entry=True)
+    out: list[Node] = [Heading(id=heading_id, level=3, text=c.text, **common)]
+    if c.entry_details:
+        details_id = ids()
+        meta[details_id] = _Meta(size=c.block.size, page=page.number)
+        out.append(Paragraph(id=details_id, text=c.entry_details, **common))
+    return out
 
 
 def _node_for(
@@ -434,6 +527,17 @@ def _node_for(
             labels=item.figure.labels,
         )
 
+    if item.kind == "code":
+        assert item.code is not None
+        return Code(
+            id=ids(),
+            source=source,
+            confidence=0.9,
+            text=item.code.text,
+            language=item.code.language,
+            role=item.code.role,
+        )
+
     if item.kind == "math":
         assert item.math is not None
         m = item.math
@@ -442,6 +546,7 @@ def _node_for(
             source=source,
             confidence=0.85,
             number=m.number,
+            row_numbers=m.row_numbers,
             text=m.text,
             spoken=m.spoken,
             mathml=m.mathml,
@@ -545,6 +650,52 @@ def _merge_continuations(nodes: list[Node]) -> list[Node]:
                     # Page markers and footnotes between the halves now follow it.
                     _move_after(out, prev_index, len(out) - prev_index - 1)
                     continue
+        out.append(node)
+    return out
+
+
+def _classify_code(layouts: list[PageLayout]) -> None:
+    """Tell code from output, and give unlabelled code the document's main language."""
+    regions = [r for layout in layouts for r in layout.code]
+    any_highlighted = any(r.highlighted for r in regions)
+    languages = Counter(r.language for r in regions if r.language)
+    main = languages.most_common(1)[0][0] if languages else None
+    for r in regions:
+        r.role = code_role(r, any_highlighted, main)
+    if main:
+        for r in regions:
+            if r.role == "code" and r.language is None:
+                r.language = main
+
+
+def _join_code_across_pages(nodes: list[Node]) -> list[Node]:
+    """A listing cut by a page break is one listing.
+
+    Joined when only a page marker lies between the two parts and both are the
+    same kind (code or output). The page marker moves after the listing.
+    """
+    out: list[Node] = []
+    first_on_page = False
+    for node in nodes:
+        if isinstance(node, PageMarker):
+            first_on_page = True
+            out.append(node)
+            continue
+        if isinstance(node, Code) and first_on_page:
+            i = len(out) - 1
+            while i >= 0 and isinstance(out[i], PageMarker):
+                i -= 1
+            prev = out[i] if i >= 0 else None
+            if (
+                isinstance(prev, Code)
+                and prev.role == node.role
+                and (prev.language == node.language or node.language is None)
+            ):
+                prev.text = f"{prev.text}\n{node.text}"
+                prev.source.extend(node.source)
+                first_on_page = False
+                continue  # page markers stay after the listing, which began on the earlier page
+        first_on_page = False
         out.append(node)
     return out
 
@@ -931,13 +1082,19 @@ def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
             _style(meta.get(h.id, _Meta()))
             for h in headings
             if meta.get(h.id, _Meta()).depth is None
+            and not meta.get(h.id, _Meta()).entry
             and meta.get(h.id, _Meta()).size not in size_levels
         },
         reverse=True,
     )
 
+    section = 1
     for h in headings:
         m = meta.get(h.id, _Meta())
+        if m.entry:
+            # An entry sits one level below the section it is listed in.
+            h.level = min(6, section + 1)
+            continue
         if m.depth is not None:
             h.level = min(6, m.depth + 1)
         elif KNOWN_SECTIONS.match(h.text):
@@ -947,6 +1104,7 @@ def _assign_heading_levels(nodes: list[Node], meta: dict[str, _Meta]) -> int:
         else:
             style = _style(m)
             h.level = min(6, 2 + other_styles.index(style)) if style in other_styles else 2
+        section = h.level
 
     fixes = 0
     previous = 1

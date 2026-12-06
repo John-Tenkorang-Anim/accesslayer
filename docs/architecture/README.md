@@ -93,9 +93,32 @@ The rules are about typesetting, not about any one paper:
   families become Unicode maths alphabets (𝔼, 𝒩, 𝐱, 𝔤).
 - **Numbers.** "(3)", "(4.1)", "(A.3)" at the right, or on the line below
   when the equation is too wide for both.
+- **Systems.** An optimisation problem ("max … s.t. …") or a run of
+  sub-numbered rows ((47a), (47b), …) is one equation, even with room between
+  its rows: a label column ("max" with its variables, "s.t.") and a content
+  column, aligned as on the page, with each row's own number beside it. The
+  equation's `number` is the range ("47a–47h") and `row_numbers` lists each
+  row's. Operators stacked in a column take their own limits, top first; a
+  text-style ∑ (a short glyph) keeps its limits beside it as scripts.
 - **Inline maths.** In running text, ∑ and brackets from the extension font
   are named the same way, and an accent set above a letter is joined to it
   (v̄, not "¯v").
+
+### Code is text you can run
+
+`code.py` finds listings: shaded or outlined panels whose lines are mostly in
+a monospaced font, or runs of monospaced lines. Their text is rebuilt from
+each character's position, so indentation and blank lines are exact, and
+lines the PDF wrapped or justified are put back together. A listing cut by a
+page break is joined. Printed output (a tibble, a traceback) is told apart
+from code: it is monochrome where the document colours its code. The
+language is guessed from the code itself.
+
+In the reader a listing is an editor (CodeMirror): people can change it, add
+lines and run it in the browser (R with webR, Python with Pyodide, JavaScript
+in a worker; nothing is sent to AccessLayer's server). Edits are a copy kept
+in the browser; "Changes" shows a line diff, and "Restore original" puts the
+document's code back as one undoable step. The document never changes.
 
 ### Why rules and not a model for layout?
 

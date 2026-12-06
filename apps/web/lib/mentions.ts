@@ -25,7 +25,10 @@ export function findMentions(ir: SemanticDocument): Record<string, Mention[]> {
     const make = PATTERNS[node.type];
     const number = "number" in node ? node.number : null;
     if (!make || !number) continue;
-    const pattern = make(number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    // A numbered system ("47a–47h") is mentioned by any of its rows' numbers.
+    const rows = node.type === "equation" ? (node.row_numbers ?? []).filter((n): n is string => !!n) : [];
+    const escape = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = make(rows.length ? `(?:${rows.map(escape).join("|")})` : escape(number));
     const found: Mention[] = [];
     for (const p of paragraphs) {
       const match = pattern.exec(p.text);

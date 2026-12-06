@@ -216,3 +216,62 @@ def test_extension_glyph_names_give_running_text_characters():
     assert extension_char("bracketrightBig") == "]"
     assert extension_char("parenleftex") == ""
     assert extension_char("radicalbig") == "√"
+
+
+def _optimisation_problem(page, base):
+    """max over x in X of f + g, subject to two numbered constraints (5a)-(5c)."""
+
+    # The built-in Symbol font has no Unicode for ∈ ≥ ≤; a full font does.
+    page.insert_font(fontname="F0", fontbuffer=pymupdf.Font("cjk").buffer)
+
+    def put(x, y, text, font="tiit", size=10):
+        page.insert_text((x, y), text, fontsize=size, fontname=font)
+
+    put(112, base, "max", font="tiro")
+    put(110, base + 8, "x", size=7)
+    put(114, base + 8, "∈", font="F0", size=7)
+    put(120, base + 8, "X", size=7)
+    put(150, base, "f")
+    put(158, base, "+", font="symb")
+    put(168, base, "g")
+    put(520, base, "(5a)", font="tiro")
+    put(118, base + 22, "s.t.", font="tiro")
+    put(150, base + 22, "x")
+    put(158, base + 22, "≥", font="F0")
+    put(168, base + 22, "0,", font="tiro")
+    put(520, base + 22, "(5b)", font="tiro")
+    # Further down, but the same column and numbering: still the same problem.
+    put(150, base + 46, "g")
+    put(158, base + 46, "≤", font="F0")
+    put(168, base + 46, "1.", font="tiro")
+    put(520, base + 46, "(5c)", font="tiro")
+    return base + 70
+
+
+def test_an_optimisation_problem_is_one_aligned_equation():
+    doc = _run(_page_with(_optimisation_problem), 12)
+    equations = [n for n in doc.nodes if isinstance(n, Equation)]
+    assert len(equations) == 1
+    problem = equations[0]
+    assert problem.number == "5a–5c"
+    assert problem.row_numbers == ["5a", "5b", "5c"]
+    # A label column ("max" with its variables, "s.t.") and a content column.
+    rows = problem.tex.removeprefix(r"\begin{aligned}").removesuffix(r"\end{aligned}")
+    rows = rows.split(r" \\ ")
+    assert rows[0].startswith(r"\max_{x\in X} & f+g")
+    assert "s.t." in rows[1].split("&")[0]
+    assert rows[2].split("&")[0].strip() == ""
+    assert all(f"({n})" in problem.mathml for n in problem.row_numbers)
+    # Nothing of it is left behind as text.
+    paragraphs = [n.text for n in doc.nodes if isinstance(n, Paragraph)]
+    assert not [p for p in paragraphs if p in ("max", "s.t.") or p.startswith("(5")]
+
+
+def test_a_negation_slash_over_a_relation_is_one_symbol():
+    from accesslayer.pipeline.display_math import Item, Rect, Tok, _negations
+
+    def glyph(text, x0, x1):
+        return Item(Tok("mo", text), Rect(x0, 0, x1, 10), 8.0, 10.0, "sym", text)
+
+    out = _negations([glyph("∈", 10, 17), glyph("/", 12, 16), glyph("x", 20, 25)])
+    assert [g.text for g in out] == ["∉", "x"]

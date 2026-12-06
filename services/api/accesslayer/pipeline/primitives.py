@@ -104,6 +104,10 @@ class Line:
     """Characters per font, to tell display math from text."""
     runs: list[tuple[str, str | None]] = field(default_factory=list)
     """The text split into runs styled "sub", "sup", "var" or None (empty: all plain)."""
+    mono: bool = False
+    """Set in a monospaced (typewriter) font: program code, terminal output."""
+    lead_bold: str = ""
+    """Bold text the line starts with ("PharmaBoard", "Languages:"), if any."""
 
 
 TextOrigin = Literal["text_layer", "ocr"]
@@ -176,6 +180,8 @@ class PageContent:
     blocks: list[TextBlock] = field(default_factory=list)
     image_rects: list[Rect] = field(default_factory=list)
     drawing_rects: list[Rect] = field(default_factory=list)
+    panels: list[Rect] = field(default_factory=list)
+    """Shaded boxes behind monospaced text: the background of a code listing."""
     needs_ocr: bool = False
     ocr_unavailable: bool = False
     cover_sheet: bool = False

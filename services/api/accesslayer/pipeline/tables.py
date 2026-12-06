@@ -9,6 +9,7 @@ guessing (see ``Table.structure_detected``).
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 
 import pymupdf
@@ -19,6 +20,9 @@ log = logging.getLogger(__name__)
 
 MIN_ROWS = 2
 MIN_COLS = 2
+
+# "(12)", "(5a)", "(A.3)": an equation number.
+_EQUATION_NUMBER = re.compile(r"^\((?:[A-Z]\.)?\d{1,3}(?:\.\d{1,3})?[a-z]?\)$")
 
 
 @dataclass
@@ -41,6 +45,8 @@ def detect_tables(page: pymupdf.Page) -> list[DetectedTable]:
         cells = [row for row in cells if any(row)]
         if not cells or len(cells[0]) < MIN_COLS:
             continue
+        if _is_numbered_math(cells):
+            continue  # rows of a display with equation numbers at the right
 
         header_info = table.header
         if header_info is not None and header_info.external:
@@ -53,3 +59,9 @@ def detect_tables(page: pymupdf.Page) -> list[DetectedTable]:
             continue
         tables.append(DetectedTable(rect=Rect.from_any(table.bbox), header=header, rows=rows))
     return tables
+
+
+def _is_numbered_math(cells: list[list[str]]) -> bool:
+    """True if the last column holds only equation numbers: "(5a)", "(5b)", ..."""
+    last = [row[-1] for row in cells if row and row[-1]]
+    return len(last) >= 2 and all(_EQUATION_NUMBER.match(c) for c in last)

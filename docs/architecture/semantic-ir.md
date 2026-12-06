@@ -60,7 +60,8 @@ Change all three, and this file, together.
 | `list` | `items[]`, `ordered`, `role` (`body`, `references`) | `<ul>` / `<ol>` |
 | `figure` | `number`, `caption`, `labels[]` (text inside the figure, verbatim), `region_detected`, `description?` | `<figure>` + `<figcaption>` |
 | `table` | `number`, `caption`, `header[]`, `rows[][]`, `structure_detected` | `<table>` with `th scope`, or a row-by-row list |
-| `equation` | `number`, `text` (exact), `spoken` (rule-based), `latex?`, `explanation?`, `symbols[]` | labeled group; MathML for `latex` |
+| `equation` | `number`, `row_numbers[]` (each row of a numbered system), `text` (exact), `spoken` (rule-based), `latex?`, `explanation?`, `symbols[]` | labeled group; MathML for `latex` |
+| `code` | `text` (exact: indentation, blank lines), `language` (a guess: `r`, `python`, …, or null), `role` (`code`, `output`) | a code editor: people can edit and run a copy, then restore the original |
 | `footnote` | `marker`, `text` | `<p class="footnote">` |
 | `page_marker` | `page` | "Page N of the original" separator |
 | `notice` | `severity`, `text` | a note, e.g. a scanned page that could not be read |

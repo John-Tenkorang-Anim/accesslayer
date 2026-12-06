@@ -1,0 +1,140 @@
+/* ---------- Code listings ----------
+   A listing sits on the page like a quiet inset: a faint tint, no frame, the
+   same column as the text. Its toolbar is one line of small controls. */
+
+.code-block, .code-printed { margin: 1.75rem 0; }
+
+.code-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  min-height: 2.5rem;
+  margin-bottom: 0.35rem;
+  font-family: var(--font-sans);
+}
+.code-title { font-size: 0.82rem; font-weight: 600; color: var(--text); letter-spacing: 0.01em; }
+.code-meta { font-weight: 400; color: var(--muted); }
+.code-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--warn-text, var(--text));
+  background: var(--warn-bg);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+}
+.code-tools { display: flex; align-items: center; gap: 0.35rem; margin-left: auto; flex-wrap: wrap; }
+.code-tools .tool-button { min-height: 2rem; font-size: 0.82rem; }
+.code-run { gap: 0.35rem; min-height: 2rem; }
+
+.code-editor, .code-static, .code-printed pre {
+  background: var(--code-bg);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  line-height: 1.6;
+}
+.code-editor:focus-within { box-shadow: 0 0 0 2px var(--focus); }
+.code-static {
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem 3.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-static code { background: none; padding: 0; font-size: inherit; }
+
+/* What the code printed when the document was made. */
+.code-printed figcaption {
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0 0 0.35rem;
+}
+.code-printed pre {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--text);
+}
+
+.code-status:empty { display: none; }
+.code-status {
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0.5rem 0 0;
+}
+
+.code-diff { margin-top: 0.6rem; font-family: var(--font-sans); }
+.code-diff-summary { font-size: 0.82rem; color: var(--muted); margin: 0 0 0.35rem; }
+.code-diff ol { list-style: none; margin: 0; padding: 0; border-radius: var(--radius); overflow: hidden; }
+.code-diff li {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.1rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+.code-diff code { background: none; padding: 0; }
+.diff-added { background: var(--code-added); }
+.diff-removed { background: var(--code-removed); }
+.diff-removed code { text-decoration: line-through; text-decoration-color: var(--muted); }
+
+.code-result {
+  margin-top: 0.6rem;
+  border-left: 2px solid var(--border);
+  padding-left: 0.9rem;
+}
+.code-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+.code-result-text {
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre;
+}
+.code-stderr { color: var(--muted); }
+.code-plot { display: block; max-width: 100%; height: auto; margin: 0.6rem 0; border-radius: var(--radius); }
+.code-error pre {
+  margin: 0.35rem 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--error-bg);
+  color: var(--text);
+  border-radius: var(--radius);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-error p { font-family: var(--font-sans); font-size: 0.85rem; margin: 0.35rem 0 0; }
+
+.code-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+}
+.code-actions .block-more { margin-left: auto; }
+
+@media print {
+  .code-tools, .code-actions, .code-status, .code-result { display: none; }
+}
+
+/* Plots the code drew sit on the page like the document's own figures. */
+.code-plot { mix-blend-mode: multiply; }
+:root[data-theme="dark"] .code-plot,
+:root[data-theme="contrast"] .code-plot { filter: invert(1) hue-rotate(180deg); mix-blend-mode: lighten; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .code-plot { filter: invert(1) hue-rotate(180deg); mix-blend-mode: lighten; }
+}

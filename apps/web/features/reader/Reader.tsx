@@ -28,6 +28,7 @@ import type { IRNode, SemanticDocument } from "@/lib/ir";
 import { findMentions } from "@/lib/mentions";
 
 import { ExplainButton } from "./BlockActions";
+import { CodeListings } from "./code/CodeBlock";
 import { ShowContentsButton } from "./ContentsToggle";
 import { NodeView } from "./NodeView";
 import {
@@ -58,7 +59,11 @@ export function Reader({
   annotations: Annotation[];
 }) {
   const words = ir.nodes.reduce(
-    (n, node) => n + ("text" in node && node.type !== "equation" ? node.text.split(/\s+/).length : 0),
+    (n, node) =>
+      n +
+      ("text" in node && node.type !== "equation" && node.type !== "code"
+        ? node.text.split(/\s+/).length
+        : 0),
     0,
   );
   const minutes = Math.max(1, Math.round(words / 230));
@@ -150,9 +155,15 @@ export function Reader({
                   </div>
                 </header>
 
-                {ir.nodes.map((node) => (
-                  <NodeView key={node.id} node={node} documentId={ir.document_id} />
-                ))}
+                <CodeListings
+                  listings={ir.nodes.flatMap((n) =>
+                    n.type === "code" ? [{ id: n.id, language: n.language, role: n.role, text: n.text }] : [],
+                  )}
+                >
+                  {ir.nodes.map((node) => (
+                    <NodeView key={node.id} node={node} documentId={ir.document_id} />
+                  ))}
+                </CodeListings>
               </article>
 
               <footer className="reader-end">

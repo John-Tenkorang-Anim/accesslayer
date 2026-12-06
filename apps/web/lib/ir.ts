@@ -58,7 +58,10 @@ export type TableNode = Base & {
 };
 export type EquationNode = Base & {
   type: "equation";
+  /** The printed number; "34–35" for a system whose rows are numbered one by one. */
   number: string | null;
+  /** For such a system, each row's number (shown beside its row, inside the math). */
+  row_numbers?: (string | null)[];
   text: string;
   spoken: string;
   /** The equation rebuilt from the page layout, as MathML (no AI involved). */
@@ -68,6 +71,14 @@ export type EquationNode = Base & {
   latex: GeneratedText | null;
   explanation: GeneratedText | null;
   symbols: { symbol: string; meaning: string }[];
+};
+/** A code listing, or the output it printed, exactly as the document shows it. */
+export type CodeNode = Base & {
+  type: "code";
+  text: string;
+  /** A guess from the code itself ("r", "python", ...); null when unsure. */
+  language: string | null;
+  role: "code" | "output";
 };
 export type FootnoteNode = Base & { type: "footnote"; marker: string | null; text: string };
 export type PageMarkerNode = Base & { type: "page_marker"; page: number };
@@ -84,6 +95,7 @@ export type IRNode =
   | FigureNode
   | TableNode
   | EquationNode
+  | CodeNode
   | FootnoteNode
   | PageMarkerNode
   | NoticeNode;

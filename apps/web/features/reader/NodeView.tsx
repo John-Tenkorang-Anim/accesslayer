@@ -5,6 +5,7 @@
 import { sourcePageHref } from "@/lib/api";
 import type { IRNode } from "@/lib/ir";
 
+import { CodeBlock } from "./code/CodeBlock";
 import { EquationBlock } from "./EquationBlock";
 import { FigureBlock } from "./FigureBlock";
 import { Passage } from "./Passage";
@@ -82,5 +83,18 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
       return <TableBlock node={node} documentId={documentId} />;
     case "equation":
       return <EquationBlock node={node} documentId={documentId} />;
+    case "code":
+      if (node.role === "output") {
+        // What the code printed when the document was made: kept as it was.
+        return (
+          <figure id={node.id} className="code-printed">
+            <figcaption>Printed output</figcaption>
+            <pre tabIndex={0} aria-label="Printed output">
+              {node.text}
+            </pre>
+          </figure>
+        );
+      }
+      return <CodeBlock node={node} documentId={documentId} />;
   }
 }

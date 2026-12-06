@@ -357,3 +357,48 @@ test("the example document opens from the workspace", async ({ page }) => {
   await page.getByRole("button", { name: /Delete “Accessible Reading/ }).click();
   await expect(page).toHaveURL(/\/workspace$/);
 });
+
+test("a code listing can be edited, compared and restored to the document's code", async ({ page }) => {
+  // A generated notebook (the API tests' fixture): R code, printed output, prose.
+  const dir = path.resolve("test-results/fixtures");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "notebook.pdf");
+  execFileSync(
+    path.resolve("../../services/api/.venv/bin/python"),
+    [
+      "-c",
+      "import sys; sys.path.insert(0, 'tests'); from test_code_and_entries import notebook; " +
+        `open(${JSON.stringify(file)}, 'wb').write(notebook())`,
+    ],
+    { cwd: path.resolve("../../services/api") },
+  );
+  await page.goto("/workspace");
+  await page.getByLabel("Choose a document").setInputFiles(file);
+  await page.getByRole("button", { name: "Open in AccessLayer" }).click();
+  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
+  await expect(page.getByRole("heading", { level: 1, name: /Homework 3/ })).toBeVisible();
+
+  // Code is text in an editor, not a picture; printed output is kept apart.
+  const listing = page.getByRole("region", { name: /^R code, listing 1/ });
+  const editor = listing.getByRole("textbox", { name: "R code, listing 1, editable" });
+  await expect(editor).toContainText("library(dplyr)");
+  await expect(page.getByRole("figure", { name: "Printed output" })).toContainText("# A tibble");
+  await expectNoAxeViolations(page);
+
+  // Edit: the listing says so and shows what changed.
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\nprint(scores)");
+  await expect(listing.getByText("Edited", { exact: true })).toBeVisible();
+  await listing.getByRole("button", { name: "Changes" }).click();
+  await expect(listing.locator(".code-diff")).toContainText("print(scores)");
+  await expectNoAxeViolations(page);
+
+  // The edit survives a reload (kept in this browser), and restoring brings the document's code back.
+  await page.reload();
+  const again = page.getByRole("region", { name: /^R code, listing 1/ });
+  await expect(again.getByText("Edited", { exact: true })).toBeVisible();
+  await again.getByRole("button", { name: "Restore original" }).click();
+  await expect(again.getByText("Edited", { exact: true })).toHaveCount(0);
+  await expect(again.getByRole("textbox")).not.toContainText("print(scores)");
+});
