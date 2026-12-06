@@ -5,7 +5,7 @@
 
 ## What exists in v0.1
 
-**Metrics** (`apps/api/accesslayer/evaluation/metrics.py`):
+**Metrics** (`services/api/accesslayer/evaluation/metrics.py`):
 
 | Metric | Meaning |
 |---|---|
@@ -17,9 +17,9 @@
 
 **Runner**: `accesslayer-bench <suite-folder>` runs the pipeline (without AI)
 on every annotated PDF and prints per-document and aggregate scores. See
-[benchmarks/README.md](../benchmarks/README.md) for the annotation format.
+[benchmarks/README.md](../../benchmarks/README.md) for the annotation format.
 
-**Regression tests**: `apps/api/tests/test_pipeline.py` scores a generated
+**Regression tests**: `services/api/tests/test_pipeline.py` scores a generated
 two-column paper with the same metrics, so a change that breaks reading order
 fails CI.
 

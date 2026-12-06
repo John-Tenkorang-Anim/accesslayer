@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ProcessingStatus } from "@/components/ProcessingStatus";
-import { Reader } from "@/components/reader/Reader";
+import { ProcessingStatus } from "@/features/upload/ProcessingStatus";
+import { Reader } from "@/features/reader/Reader";
 import { ApiError, server } from "@/lib/api";
 
 export const dynamic = "force-dynamic";

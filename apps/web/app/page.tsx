@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { DeleteButton } from "@/components/DeleteButton";
-import { UploadForm } from "@/components/UploadForm";
+import { UploadForm } from "@/features/upload/UploadForm";
 import {
   ApiError,
   type DocumentSummary,

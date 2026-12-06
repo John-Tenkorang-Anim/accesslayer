@@ -1,17 +1,18 @@
 # AccessLayer Bench
 
-Annotated PDFs for measuring the pipeline. See [docs/evaluation.md](../docs/evaluation.md).
+Annotated PDFs for measuring the pipeline. See [docs/research/evaluation.md](../docs/research/evaluation.md).
 
 ```
 benchmarks/
-  documents/      PDFs (only those whose license allows redistribution)
-  annotations/    one JSON file per PDF
+  accessbench/
+    documents/    PDFs (only those whose license allows redistribution)
+    annotations/  one JSON file per PDF
 ```
 
-Run from `apps/api`:
+Run from `services/api`:
 
 ```bash
-.venv/bin/accesslayer-bench ../../benchmarks
+.venv/bin/accesslayer-bench ../../benchmarks/accessbench
 ```
 
 ## Annotation format
@@ -42,6 +43,6 @@ The included example, `documents/example-two-column.pdf`, is generated from the 
 fixture. To regenerate it:
 
 ```bash
-cd apps/api
-.venv/bin/python -c "import sys; sys.path.insert(0,'tests'); from pdf_factory import two_column_paper; open('../../benchmarks/documents/example-two-column.pdf','wb').write(two_column_paper())"
+cd services/api
+.venv/bin/python -c "import sys; sys.path.insert(0,'tests'); from pdf_factory import two_column_paper; open('../../benchmarks/accessbench/documents/example-two-column.pdf','wb').write(two_column_paper())"
 ```

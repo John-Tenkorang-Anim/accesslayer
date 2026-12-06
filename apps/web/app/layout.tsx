@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import Script from "next/script";
 
-import { SettingsDialog } from "@/components/SettingsDialog";
+import { SettingsDialog } from "@/features/preferences/SettingsDialog";
 import { APPLY_BEFORE_PAINT, defaults } from "@/lib/preferences";
 
 import "./globals.css";

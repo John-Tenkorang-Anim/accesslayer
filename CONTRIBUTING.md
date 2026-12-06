@@ -25,16 +25,16 @@ and Anthropic credentials (for AI descriptions; see `.env.example`).
 
 ## Where things live
 
-Start with [docs/architecture.md](docs/architecture.md). In short:
+Start with [docs/architecture/README.md](docs/architecture/README.md). In short:
 
 | I want to… | Look at |
 |---|---|
-| Improve heading, list, caption or equation detection | `apps/api/accesslayer/pipeline/classify.py` |
-| Fix reading order | `apps/api/accesslayer/pipeline/reading_order.py` (+ `tests/test_reading_order.py`) |
-| Change how paragraphs, references or heading levels are assembled | `apps/api/accesslayer/pipeline/build.py` |
-| Add a field or node type to the IR | `ir/schema.py`, `apps/web/lib/ir.ts`, `docs/semantic-ir.md` (all three) |
-| Change an AI prompt | `apps/api/accesslayer/ai/prompts.py`, and **bump its version** |
-| Change how something looks or reads | `apps/web/components/reader/` and `apps/web/app/globals.css` |
+| Improve heading, list, caption or equation detection | `services/api/accesslayer/pipeline/classify.py` |
+| Fix reading order | `services/api/accesslayer/pipeline/reading_order.py` (+ `tests/test_reading_order.py`) |
+| Change how paragraphs, references or heading levels are assembled | `services/api/accesslayer/pipeline/build.py` |
+| Add a field or node type to the IR | `ir/schema.py`, `apps/web/lib/ir.ts`, `docs/architecture/semantic-ir.md` (all three) |
+| Change an AI prompt | `services/api/accesslayer/ai/prompts.py`, and **bump its version** |
+| Change how something looks or reads | `apps/web/features/reader/` and `apps/web/app/globals.css` |
 | Add a reading setting | `apps/web/lib/preferences.ts` + a CSS rule on the `data-*` attribute |
 
 ## Before you open a pull request
@@ -46,7 +46,7 @@ make bench     # if you touched the pipeline: did scores go down?
 ```
 
 For reader changes, also do the relevant parts of the manual checklist in
-[docs/accessibility.md](docs/accessibility.md) (at least keyboard-only and one screen reader).
+[docs/accessibility/README.md](docs/accessibility/README.md) (at least keyboard-only and one screen reader).
 
 ## Style
 

@@ -7,7 +7,7 @@ import { defineConfig } from "@playwright/test";
  *   npm run test:e2e
  *
  * Automated checks catch only part of accessibility problems; see
- * docs/accessibility.md for the manual VoiceOver/NVDA/keyboard checklist.
+ * docs/accessibility/README.md for the manual VoiceOver/NVDA/keyboard checklist.
  */
 
 const API_PORT = 8100;
@@ -25,12 +25,12 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `../api/.venv/bin/uvicorn accesslayer.api.app:app --port ${API_PORT}`,
-      cwd: "../api",
+      command: `.venv/bin/uvicorn accesslayer.api.app:app --port ${API_PORT}`,
+      cwd: "../../services/api",
       url: `http://localhost:${API_PORT}/health`,
       reuseExistingServer: false,
       env: {
-        ACCESSLAYER_DATA_DIR: "../web/test-results/e2e-data",
+        ACCESSLAYER_DATA_DIR: "../../apps/web/test-results/e2e-data",
         ACCESSLAYER_CORS_ORIGINS: `["http://localhost:${WEB_PORT}"]`,
         ACCESSLAYER_MODEL_PROVIDER: "none",
       },

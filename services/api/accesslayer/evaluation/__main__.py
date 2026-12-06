@@ -1,7 +1,7 @@
 """Benchmark runner.
 
-    accesslayer-bench ../../benchmarks            # from apps/api
-    python -m accesslayer.evaluation ../../benchmarks
+    accesslayer-bench ../../benchmarks/accessbench            # from services/api
+    python -m accesslayer.evaluation ../../benchmarks/accessbench
 
 Reads every ``annotations/*.json`` file in the benchmark folder, runs the
 pipeline on the PDF it names (no AI), and prints measured scores. See

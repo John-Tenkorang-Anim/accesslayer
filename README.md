@@ -92,7 +92,7 @@ Beyond the plan, the reader is also a place to study:
 - **Books and other text:** EPUB, MOBI, FB2, XPS and plain text are laid out
   and read through the same pipeline.
 
-Known limits are listed in [docs/accessibility.md](docs/accessibility.md#known-gaps-v01).
+Known limits are listed in [docs/accessibility/README.md](docs/accessibility/README.md#known-gaps-v01).
 The AI path is tested with a fake model; check it with real credentials before relying on it.
 
 ---
@@ -112,13 +112,13 @@ The AI path is tested with a fake model; check it with real credentials before r
   describe what figures show and explain notation, and only when asked.
 - **The IR is the contract.** The pipeline writes it; the reader renders it.
   Every node knows which page and region it came from.
-  Spec: [docs/semantic-ir.md](docs/semantic-ir.md).
+  Spec: [docs/architecture/semantic-ir.md](docs/architecture/semantic-ir.md).
 - **Exact content is sacred.** AI text sits beside the original, labeled with
   the model that wrote it. It never replaces table values, captions or equations.
 - **Built for failure.** A durable job queue with leases, retries and
   plain-language errors. One failed figure never fails a document.
 
-Details: [docs/architecture.md](docs/architecture.md).
+Details: [docs/architecture/README.md](docs/architecture/README.md).
 
 ---
 
@@ -126,6 +126,16 @@ Details: [docs/architecture.md](docs/architecture.md).
 
 ```
 apps/
+  web/                         Next.js accessible reader
+    app/                       Routes: landing, workspace, reader, figure explorer, preferences
+    features/
+      reader/                  How each IR node type is rendered; study tools
+      upload/                  Upload form and processing status
+      preferences/             Reading preferences
+    components/                Shared pieces (brand, icons, buttons)
+    lib/                       API client, IR types, reading preferences
+    e2e/                       Playwright + axe accessibility tests
+services/
   api/                         Python: API, pipeline, worker
     accesslayer/
       ir/                      Semantic IR schema + validator      ← start here
@@ -135,22 +145,23 @@ apps/
       api/                     HTTP endpoints (list at the top of routes.py)
       evaluation/              Metrics + benchmark runner
     tests/                     pytest; PDFs are generated in pdf_factory.py
-  web/                         Next.js accessible reader
-    app/                       Pages: home, document (status/reader), original page view
-    components/reader/         How each IR node type is rendered
-    lib/                       API client, IR types, reading preferences
-    e2e/                       Playwright + axe accessibility tests
-benchmarks/                    Annotated PDFs for measuring the pipeline
-docs/                          Architecture, IR spec, accessibility, privacy, evaluation, ADRs
+benchmarks/
+  accessbench/                 Annotated PDFs for measuring the pipeline
+docs/
+  architecture/                Architecture, Semantic IR spec
+  accessibility/               Design decisions, testing checklist
+  research/                    Evaluation
+  adr/                         Decision records
+  privacy.md
 ```
 
 | Document | What it covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Components, pipeline stages, AI design, reliability |
-| [docs/semantic-ir.md](docs/semantic-ir.md) | The IR format, field by field |
-| [docs/accessibility.md](docs/accessibility.md) | Design decisions, automated tests, manual testing checklist |
+| [docs/architecture/README.md](docs/architecture/README.md) | Components, pipeline stages, AI design, reliability |
+| [docs/architecture/semantic-ir.md](docs/architecture/semantic-ir.md) | The IR format, field by field |
+| [docs/accessibility/README.md](docs/accessibility/README.md) | Design decisions, automated tests, manual testing checklist |
 | [docs/privacy.md](docs/privacy.md) | What is stored, what is sent to AI, what's still needed |
-| [docs/evaluation.md](docs/evaluation.md) | Metrics, benchmark format, what to build next |
+| [docs/research/evaluation.md](docs/research/evaluation.md) | Metrics, benchmark format, what to build next |
 | [docs/adr/](docs/adr/) | Why the IR, queue, storage and model gateway look the way they do |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, where to change what, checks before a PR |
 
@@ -2612,7 +2623,7 @@ Define Semantic IR v0.
 Write:
 
 ```
-docs/semantic-ir.md
+docs/architecture/semantic-ir.md
 ```
 
 ---

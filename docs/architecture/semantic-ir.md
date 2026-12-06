@@ -3,9 +3,9 @@
 The Semantic Intermediate Representation is the JSON document the pipeline
 produces and every renderer consumes.
 
-- Source of truth: `apps/api/accesslayer/ir/schema.py` (Pydantic)
+- Source of truth: `services/api/accesslayer/ir/schema.py` (Pydantic)
 - TypeScript mirror: `apps/web/lib/ir.ts`
-- Validator: `apps/api/accesslayer/ir/validate.py`
+- Validator: `services/api/accesslayer/ir/validate.py`
 
 Change all three, and this file, together.
 

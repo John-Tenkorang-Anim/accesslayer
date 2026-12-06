@@ -11,13 +11,13 @@ function makeFixturePdf(): string {
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "two-column-paper.pdf");
   execFileSync(
-    path.resolve("../api/.venv/bin/python"),
+    path.resolve("../../services/api/.venv/bin/python"),
     [
       "-c",
       "import sys; sys.path.insert(0, 'tests'); from pdf_factory import two_column_paper; " +
         `open(${JSON.stringify(file)}, 'wb').write(two_column_paper())`,
     ],
-    { cwd: path.resolve("../api") },
+    { cwd: path.resolve("../../services/api") },
   );
   return file;
 }

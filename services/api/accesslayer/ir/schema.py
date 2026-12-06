@@ -17,7 +17,7 @@ Design rules, enforced by the types below:
 4. Uncertainty is explicit: ``confidence`` on every node, ``issues`` on the
    document.
 
-The human-readable specification is docs/semantic-ir.md. The TypeScript mirror
+The human-readable specification is docs/architecture/semantic-ir.md. The TypeScript mirror
 used by the web reader is apps/web/lib/ir.ts. Change all three together.
 """
 

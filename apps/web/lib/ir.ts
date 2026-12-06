@@ -1,7 +1,7 @@
 /**
- * TypeScript mirror of the Semantic IR (apps/api/accesslayer/ir/schema.py).
+ * TypeScript mirror of the Semantic IR (services/api/accesslayer/ir/schema.py).
  * The Python models are the source of truth; change both together, and update
- * docs/semantic-ir.md.
+ * docs/architecture/semantic-ir.md.
  */
 
 export type BBox = { x0: number; y0: number; x1: number; y1: number };

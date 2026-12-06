@@ -1,6 +1,6 @@
 # AccessLayer developer commands. Run `make help` to list them.
 
-API   := apps/api
+API   := services/api
 WEB   := apps/web
 PY    := $(API)/.venv/bin/python
 
@@ -46,7 +46,7 @@ lint: ## Lint and type-check
 	cd $(WEB) && npm run typecheck
 
 bench: ## Score the pipeline on the annotated benchmark documents
-	cd $(API) && .venv/bin/accesslayer-bench ../../benchmarks
+	cd $(API) && .venv/bin/accesslayer-bench ../../benchmarks/accessbench
 
 clean: ## Delete local data (uploaded PDFs, database) and build output
 	rm -rf .data $(WEB)/.next $(WEB)/test-results

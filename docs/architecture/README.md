@@ -19,7 +19,7 @@ for other products) needs no new parsing.
 ## Components
 
 ```
- Browser ── Next.js reader (apps/web) ──HTTP──▶ FastAPI (apps/api/accesslayer/api)
+ Browser ── Next.js reader (apps/web) ──HTTP──▶ FastAPI (services/api/accesslayer/api)
                                                   │  upload → store PDF → enqueue job → 202
                                                   ▼
                                          jobs table (durable queue)
@@ -40,14 +40,14 @@ for other products) needs no new parsing.
 
 | Piece | Where | Responsibility |
 |---|---|---|
-| Semantic IR | `apps/api/accesslayer/ir/` | Node types, provenance, validation. Spec: [semantic-ir.md](semantic-ir.md). |
-| Pipeline | `apps/api/accesslayer/pipeline/` | PDF → IR. No database, no HTTP, no AI. |
-| Model gateway | `apps/api/accesslayer/ai/` | The only code that calls a model. Caches, logs, isolates failures. |
-| Job queue | `apps/api/accesslayer/jobs/` | Durable jobs, leases, retries, explicit states. |
-| API | `apps/api/accesslayer/api/` | Upload, status, IR, page images, feedback, delete. |
-| Storage | `apps/api/accesslayer/storage.py` | Local files now; the `Storage` protocol allows S3/MinIO later. |
+| Semantic IR | `services/api/accesslayer/ir/` | Node types, provenance, validation. Spec: [semantic-ir.md](semantic-ir.md). |
+| Pipeline | `services/api/accesslayer/pipeline/` | PDF → IR. No database, no HTTP, no AI. |
+| Model gateway | `services/api/accesslayer/ai/` | The only code that calls a model. Caches, logs, isolates failures. |
+| Job queue | `services/api/accesslayer/jobs/` | Durable jobs, leases, retries, explicit states. |
+| API | `services/api/accesslayer/api/` | Upload, status, IR, page images, feedback, delete. |
+| Storage | `services/api/accesslayer/storage.py` | Local files now; the `Storage` protocol allows S3/MinIO later. |
 | Reader | `apps/web/` | Renders the IR as semantic HTML; reading settings. |
-| Evaluation | `apps/api/accesslayer/evaluation/` | Scores the pipeline against annotated PDFs. |
+| Evaluation | `services/api/accesslayer/evaluation/` | Scores the pipeline against annotated PDFs. |
 
 ## The pipeline, stage by stage
 
@@ -161,12 +161,12 @@ and 31).
 
 ## What's deliberately simple in v0.1
 
-These are choices, each with an upgrade path. See the ADRs in [adr/](adr/).
+These are choices, each with an upgrade path. See the ADRs in [adr/](../adr/).
 
 - **SQLite by default**, PostgreSQL by setting `ACCESSLAYER_DATABASE_URL`.
   Tables are created with `create_all`; adopt Alembic when the schema settles.
-- **A DB-backed queue** instead of Redis + Celery ([ADR 002](adr/002-job-queue.md)).
-- **Local file storage** behind a `Storage` protocol ([ADR 003](adr/003-object-storage.md)).
+- **A DB-backed queue** instead of Redis + Celery ([ADR 002](../adr/002-job-queue.md)).
+- **Local file storage** behind a `Storage` protocol ([ADR 003](../adr/003-object-storage.md)).
 - **No authentication.** v0.1 is a single-user local tool. **Do not expose
   it to the internet** until auth and per-user document ownership exist.
 - **One Python package, two processes** (API + worker) instead of separate

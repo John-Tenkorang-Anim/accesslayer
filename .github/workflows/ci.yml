@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/api
+        working-directory: services/api
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -21,7 +21,7 @@ jobs:
       - run: .venv/bin/ruff check accesslayer tests
       - run: .venv/bin/ruff format --check accesslayer tests
       - run: .venv/bin/pytest -q
-      - run: .venv/bin/accesslayer-bench ../../benchmarks
+      - run: .venv/bin/accesslayer-bench ../../benchmarks/accessbench
 
   web:
     name: Web (types, build, accessibility e2e)
@@ -37,7 +37,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - name: Install API (the e2e tests start it)
-        working-directory: apps/api
+        working-directory: services/api
         run: python -m venv .venv && .venv/bin/pip install -e ".[dev]"
       - name: Install web
         working-directory: apps/web
