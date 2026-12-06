@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * A floating toolbar for selected text: highlight in a color, add a note,
+ * A floating toolbar for selected text: highlight in a color (or remove a
+ * highlight the selection touches), add a note, turn it into a practice card,
  * explain simply, ask about it, or copy it.
  *
  * It appears above a selection inside one passage. Keyboard users get the
@@ -46,8 +47,18 @@ function passageOf(node: Node | null): HTMLElement | null {
 }
 
 export function SelectionToolbar() {
-  const { aiAvailable, highlight, explain, openPanel, setAskFocus, setEditingId, announce } =
-    useStudy();
+  const {
+    aiAvailable,
+    highlight,
+    explain,
+    openPanel,
+    setAskFocus,
+    setEditingId,
+    announce,
+    annotations,
+    removeHighlights,
+    draftCard,
+  } = useStudy();
   const [selected, setSelected] = useState<Selected | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
@@ -107,6 +118,12 @@ export function SelectionToolbar() {
     setSelected(null);
   };
 
+  // Highlights the selection touches: selecting over one offers to remove it.
+  const touched = annotations.filter(
+    (a) =>
+      a.node_id === selected.nodeId && a.end > a.start && a.start < selected.end && a.end > selected.start,
+  );
+
   const above = selected.top > 64;
   const style: React.CSSProperties = {
     left: Math.min(Math.max(selected.left, 160), window.innerWidth - 160),
@@ -139,6 +156,17 @@ export function SelectionToolbar() {
           />
         ))}
       </div>
+      {touched.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            void removeHighlights(touched.map((a) => a.id));
+            done();
+          }}
+        >
+          {touched.length === 1 ? "Remove highlight" : `Remove ${touched.length} highlights`}
+        </button>
+      )}
       <span className="toolbar-divider" aria-hidden="true" />
       <button
         type="button"
@@ -177,6 +205,15 @@ export function SelectionToolbar() {
           </button>
         </>
       )}
+      <button
+        type="button"
+        onClick={() => {
+          draftCard({ answer: selected.quote, nodeId: selected.nodeId });
+          done();
+        }}
+      >
+        Card
+      </button>
       <button
         type="button"
         onClick={() => {

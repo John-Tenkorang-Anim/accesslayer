@@ -252,7 +252,10 @@ export function ReadAloudButton() {
       announce("Finished reading.");
       return;
     }
-    const text = (next.textContent ?? "").replace(/\s+/g, " ").trim();
+    // Read the words, not the signposts: citation marks and note pins are skipped.
+    const copy = next.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".cite-wrap, .note-pin").forEach((el) => el.remove());
+    const text = (copy.textContent ?? "").replace(/\s+/g, " ").trim();
     if (!text) {
       speakNext();
       return;

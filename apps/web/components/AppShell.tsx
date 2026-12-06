@@ -14,7 +14,7 @@
  * the skip link. On narrow screens the sidebar sits above the page.
  */
 
-import { House, Library, ScanSearch, SlidersHorizontal, Upload } from "lucide-react";
+import { House, Library, ScanSearch, Settings, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 
 import { SettingsDialog } from "@/features/preferences/SettingsDialog";
@@ -22,13 +22,14 @@ import { SettingsDialog } from "@/features/preferences/SettingsDialog";
 import { Brand } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
 
-export type Section = "workspace" | "documents" | "explorer" | "preferences";
+export type Section = "workspace" | "documents" | "explorer" | "preferences" | "settings";
 
 const NAV: { key: Section; href: string; label: string; Icon: typeof House }[] = [
   { key: "workspace", href: "/workspace", label: "Overview", Icon: House },
   { key: "documents", href: "/workspace#documents", label: "My documents", Icon: Library },
   { key: "explorer", href: "/explorer", label: "Visual explorer", Icon: ScanSearch },
   { key: "preferences", href: "/preferences", label: "Reading preferences", Icon: SlidersHorizontal },
+  { key: "settings", href: "/settings", label: "Settings", Icon: Settings },
 ];
 
 export function AppShell({

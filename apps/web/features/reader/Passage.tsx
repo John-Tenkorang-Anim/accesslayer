@@ -11,44 +11,94 @@
  * selection back to character offsets in the original text.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Annotation } from "@/lib/api";
+import { type Citation, findCitations } from "@/lib/citations";
 import type { Mark } from "@/lib/ir";
 
 import { useStudy } from "./StudyContext";
 
-type Segment = { text: string; annotation: Annotation | null; style: Mark["style"] | null };
+type Segment = {
+  from: number;
+  text: string;
+  annotation: Annotation | null;
+  style: Mark["style"] | null;
+  citation: Citation | null;
+};
 
 /**
- * Split text where highlights or typesetting change; later highlights win
- * where they overlap. Marks only change how text looks (subscripts, italic
- * variables), never the text itself, so selection offsets stay exact.
+ * Split text where highlights, typesetting or citations change; later
+ * highlights win where they overlap. None of these change the text itself
+ * (marks only change how it looks; citations become buttons around the same
+ * characters), so selection offsets stay exact.
  */
-export function segment(text: string, annotations: Annotation[], marks: Mark[] = []): Segment[] {
-  if (annotations.length === 0 && marks.length === 0) {
-    return [{ text, annotation: null, style: null }];
+export function segment(
+  text: string,
+  annotations: Annotation[],
+  marks: Mark[] = [],
+  citations: Citation[] = [],
+): Segment[] {
+  const highlights = annotations.filter((a) => a.end > a.start);
+  if (highlights.length === 0 && marks.length === 0 && citations.length === 0) {
+    return [{ from: 0, text, annotation: null, style: null, citation: null }];
   }
   const clamp = (n: number) => Math.max(0, Math.min(text.length, n));
   const cuts = new Set([0, text.length]);
-  for (const r of [...annotations, ...marks]) {
+  for (const r of [...highlights, ...marks]) {
     cuts.add(clamp(r.start));
     cuts.add(clamp(r.end));
+  }
+  for (const c of citations) {
+    cuts.add(clamp(c.hideFrom));
+    cuts.add(clamp(c.start));
+    cuts.add(clamp(c.end));
   }
   const points = [...cuts].sort((x, y) => x - y);
   const out: Segment[] = [];
   for (let i = 0; i < points.length - 1; i++) {
     const [from, to] = [points[i], points[i + 1]];
     if (from === to) continue;
-    const covering = annotations.filter((a) => a.start <= from && a.end >= to);
+    const covering = highlights.filter((a) => a.start <= from && a.end >= to);
     const mark = marks.find((m) => m.start <= from && m.end >= to);
     out.push({
+      from,
       text: text.slice(from, to),
       annotation: covering.at(-1) ?? null,
       style: mark?.style ?? null,
+      citation: citations.find((c) => c.hideFrom <= from && c.end >= to) ?? null,
     });
   }
   return out;
+}
+
+/** Text, or a citation: a quiet button that opens its reference (hideable in settings). */
+function Piece({ seg }: { seg: Segment }) {
+  const { setPopover, popover } = useStudy();
+  const c = seg.citation;
+  if (!c) return <Styled seg={seg} />;
+  const isButton = seg.from === c.start;
+  const open = popover?.kind === "citation" && popover.keys === c.keys;
+  return (
+    <span className="cite-wrap">
+      {isButton ? (
+        <button
+          type="button"
+          className="cite"
+          aria-label={c.label}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={(e) =>
+            setPopover(open ? null : { kind: "citation", keys: c.keys, label: c.label, anchor: e.currentTarget })
+          }
+        >
+          {seg.text}
+        </button>
+      ) : (
+        seg.text
+      )}
+    </span>
+  );
 }
 
 function Styled({ seg }: { seg: Segment }) {
@@ -71,21 +121,31 @@ export function Passage({
   as?: "p" | "div";
   className?: string;
 }) {
-  const { annotations, openPanel, setEditingId } = useStudy();
+  const { annotations, openPanel, setEditingId, referenceIndex, setPopover } = useStudy();
   const mine = annotations.filter((a) => a.node_id === nodeId);
-  const segments = segment(text, mine, marks);
+  const citations = useMemo(() => findCitations(text, referenceIndex), [text, referenceIndex]);
+  const segments = segment(text, mine, marks, citations);
 
   return (
     <div className={`passage ${className ?? ""}`}>
       <Tag id={nodeId} data-passage={nodeId} className="passage-text">
         {segments.map((seg, i) => {
-          if (!seg.annotation) return <Styled key={i} seg={seg} />;
+          if (!seg.annotation) return <Piece key={i} seg={seg} />;
           const a = seg.annotation;
           const isLast = !segments.slice(i + 1).some((s) => s.annotation?.id === a.id);
           return (
             <span key={i}>
-              <mark className={`hl hl-${a.color}`} data-annotation={a.id}>
-                <Styled seg={seg} />
+              <mark
+                className={`hl hl-${a.color}`}
+                data-annotation={a.id}
+                title="Highlight: click to change or remove"
+                onClick={(e) => {
+                  // A click that ends a text selection is for the selection toolbar.
+                  if (!window.getSelection()?.isCollapsed) return;
+                  setPopover({ kind: "highlight", id: a.id, anchor: e.currentTarget });
+                }}
+              >
+                <Piece seg={seg} />
               </mark>
               {isLast && a.note && (
                 <button
@@ -105,14 +165,31 @@ export function Passage({
           );
         })}
       </Tag>
-      <PassageMenu nodeId={nodeId} text={text} />
+      <PassageMenu nodeId={nodeId} text={text} highlights={mine.filter((a) => a.end > a.start)} />
     </div>
   );
 }
 
-function PassageMenu({ nodeId, text }: { nodeId: string; text: string }) {
-  const { aiAvailable, explain, highlight, openPanel, setAskFocus, setEditingId, announce } =
-    useStudy();
+function PassageMenu({
+  nodeId,
+  text,
+  highlights,
+}: {
+  nodeId: string;
+  text: string;
+  highlights: Annotation[];
+}) {
+  const {
+    aiAvailable,
+    explain,
+    highlight,
+    openPanel,
+    setAskFocus,
+    setEditingId,
+    announce,
+    removeHighlights,
+    draftCard,
+  } = useStudy();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -159,7 +236,25 @@ function PassageMenu({ nodeId, text }: { nodeId: string; text: string }) {
         void highlight({ nodeId, start: 0, end: text.length, quote: text });
       },
     },
+    ...(highlights.length > 0
+      ? [
+          {
+            label: highlights.length === 1 ? "Remove highlight" : `Remove ${highlights.length} highlights`,
+            run: () => {
+              close();
+              void removeHighlights(highlights.map((h) => h.id));
+            },
+          },
+        ]
+      : []),
     { label: "Add a note", run: () => void addNote() },
+    {
+      label: "Make a practice card",
+      run: () => {
+        close(false);
+        draftCard({ answer: text, nodeId });
+      },
+    },
     {
       label: "Copy text",
       run: () => {

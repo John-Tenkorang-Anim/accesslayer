@@ -163,10 +163,10 @@ export function LevelPicker() {
 function AiOff() {
   return (
     <div className="empty-state">
-      <p className="empty-title">AI help is off on this server</p>
+      <p className="empty-title">No AI model is connected</p>
       <p>
-        Highlights, notes and the workspace still work. To turn on explanations and questions,
-        the person running AccessLayer sets <code>ACCESSLAYER_MODEL_PROVIDER=anthropic</code>.
+        Highlights, notes, practice cards and the calculator all work without one. To turn on
+        explanations and questions, connect a model in <a href="/settings">Settings</a>.
       </p>
     </div>
   );
@@ -416,92 +416,278 @@ function AskTab() {
 // --- Notes -------------------------------------------------------------------------------
 
 const COLORS: HighlightColor[] = ["yellow", "green", "blue", "pink", "purple"];
+type NoteFilter = "all" | "highlights" | "notes";
+const FILTERS: { value: NoteFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "highlights", label: "Highlights" },
+  { value: "notes", label: "Notes" },
+];
 
-function NotesTab() {
-  const { annotations, editingId, setEditingId, updateNote, removeAnnotation, recolor } =
-    useStudy();
+/** The section heading nearest above the top third of the window. */
+function sectionInView(sections: { id: string }[]): string | null {
+  let current: string | null = sections[0]?.id ?? null;
+  for (const section of sections) {
+    const el = document.getElementById(section.id);
+    if (el && el.getBoundingClientRect().top < window.innerHeight * 0.35) current = section.id;
+  }
+  return current;
+}
 
-  if (annotations.length === 0) {
-    return (
-      <div className="empty-state">
-        <p className="empty-title">No highlights or notes yet</p>
-        <p>
-          Select any words to highlight them or add a note. You can also use the{" "}
-          <span aria-hidden="true">•••</span> button beside a paragraph.
-        </p>
-      </div>
-    );
+function NoteComposer() {
+  const { sections, pinNote } = useStudy();
+  const [text, setText] = useState("");
+  const [about, setAbout] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+  const textId = useId();
+  const aboutId = useId();
+
+  async function save() {
+    const note = text.trim();
+    const target =
+      about ||
+      sectionInView(sections) ||
+      document.querySelector<HTMLElement>("[data-passage]")?.dataset.passage;
+    if (!note || !target || saving) return;
+    setSaving(true);
+    if (await pinNote(target, note)) setText("");
+    setSaving(false);
   }
 
+  return (
+    <form
+      className="note-composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <label htmlFor={textId} className="field-label">
+        New note
+      </label>
+      <textarea
+        id={textId}
+        rows={3}
+        value={text}
+        placeholder="What stands out? A question to come back to?"
+        onFocus={() => {
+          if (!about) setAbout(sectionInView(sections) ?? "");
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
+        }}
+      />
+      <div className="note-composer-row">
+        {sections.length > 0 && (
+          <label htmlFor={aboutId} className="note-about">
+            <span>About</span>
+            <select id={aboutId} value={about} onChange={(e) => setAbout(e.target.value)}>
+              <option value="">The section I’m reading</option>
+              {sections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.title.length > 60 ? `${sec.title.slice(0, 59)}…` : sec.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button type="submit" className="button button-small" aria-disabled={!text.trim() || saving}>
+          Save note
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function NotesTab() {
+  const {
+    annotations,
+    editingId,
+    setEditingId,
+    updateNote,
+    removeAnnotation,
+    recolor,
+    sections,
+    sectionOf,
+    draftCard,
+  } = useStudy();
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<NoteFilter>("all");
+  const filterName = useId();
+
+  const sectionIndex = new Map(sections.map((sec, i) => [sec.id, i]));
+  const sectionFor = (nodeId: string) =>
+    sectionIndex.has(nodeId) ? nodeId : (sectionOf[nodeId] ?? "");
+  const titleOf = (id: string) => sections.find((sec) => sec.id === id)?.title ?? "Before the first section";
+
+  const q = query.trim().toLowerCase();
+  const visible = annotations.filter((a) => {
+    const isHighlight = a.end > a.start;
+    if (filter === "highlights" && !isHighlight) return false;
+    if (filter === "notes" && !a.note) return false;
+    return !q || `${isHighlight ? a.quote : ""} ${a.note ?? ""}`.toLowerCase().includes(q);
+  });
+  const groups = new Map<string, typeof visible>();
+  for (const a of visible) {
+    const key = sectionFor(a.node_id);
+    groups.set(key, [...(groups.get(key) ?? []), a]);
+  }
+  const ordered = [...groups.entries()].sort(
+    ([x], [y]) => (sectionIndex.get(x) ?? -1) - (sectionIndex.get(y) ?? -1),
+  );
+
   function exportMarkdown() {
-    const lines = annotations.map(
-      (a) => `> ${a.quote.replace(/\n/g, " ")}\n${a.note ? `\n${a.note}\n` : ""}`,
-    );
-    const blob = new Blob([`# My notes\n\n${lines.join("\n")}`], { type: "text/markdown" });
+    const parts = ["# My notes", ""];
+    const all = new Map<string, typeof annotations>();
+    for (const a of annotations) {
+      const key = sectionFor(a.node_id);
+      all.set(key, [...(all.get(key) ?? []), a]);
+    }
+    for (const [key, items] of [...all.entries()].sort(
+      ([x], [y]) => (sectionIndex.get(x) ?? -1) - (sectionIndex.get(y) ?? -1),
+    )) {
+      parts.push(`## ${titleOf(key)}`, "");
+      for (const a of items) {
+        if (a.end > a.start) parts.push(`> ${a.quote.replace(/\n/g, " ")}`, "");
+        if (a.note) parts.push(a.note, "");
+      }
+    }
+    const blob = new Blob([parts.join("\n")], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const link = Object.assign(document.createElement("a"), { href: url, download: "notes.md" });
     link.click();
     URL.revokeObjectURL(url);
   }
 
+  const highlightCount = annotations.filter((a) => a.end > a.start).length;
+  const noteCount = annotations.filter((a) => a.note).length;
+
   return (
-    <div className="stack">
-      <div className="row-between">
-        <p className="hint">
-          {annotations.length} {annotations.length === 1 ? "highlight" : "highlights"}, saved with
-          this document.
-        </p>
-        <button type="button" className="link-button" onClick={exportMarkdown}>
-          Export
-        </button>
-      </div>
-      <ol className="notes-list">
-        {annotations.map((a) => (
-          <li key={a.id} className="note-card" data-color={a.color}>
-            <a href={`#${a.node_id}`} className="note-quote">
-              {truncate(a.quote, 220)}
-            </a>
-            {editingId === a.id ? (
-              <NoteEditor
-                initial={a.note ?? ""}
-                onSave={async (text) => {
-                  await updateNote(a.id, text);
-                  setEditingId(null);
-                }}
-                onCancel={() => setEditingId(null)}
-              />
-            ) : (
-              a.note && <p className="note-text">{a.note}</p>
-            )}
-            <div className="note-actions">
-              <div className="swatches small" role="group" aria-label="Color">
-                {COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`swatch hl-${c}`}
-                    aria-label={`${c}${a.color === c ? " (current)" : ""}`}
-                    aria-pressed={a.color === c}
-                    onClick={() => void recolor(a.id, c)}
+    <div className="stack notes">
+      <NoteComposer />
+      {annotations.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">Nothing saved yet</p>
+          <p>
+            Select words in the text to highlight them, or write a note above. Click a highlight
+            to change its color or remove it.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="row-between">
+            <p className="hint">
+              {plural(highlightCount, "highlight")} and {plural(noteCount, "note")}, saved with this
+              document.
+            </p>
+            <button type="button" className="link-button" onClick={exportMarkdown}>
+              Export
+            </button>
+          </div>
+          <div className="notes-tools">
+            <label className="visually-hidden" htmlFor={`${filterName}-q`}>
+              Search your notes
+            </label>
+            <input
+              id={`${filterName}-q`}
+              type="search"
+              placeholder="Search your notes"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <fieldset className="segmented segmented-radio">
+              <legend className="visually-hidden">Show</legend>
+              {FILTERS.map((f) => (
+                <label key={f.value}>
+                  <input
+                    type="radio"
+                    name={filterName}
+                    value={f.value}
+                    checked={filter === f.value}
+                    onChange={() => setFilter(f.value)}
                   />
-                ))}
-              </div>
-              {editingId !== a.id && (
-                <button type="button" className="link-button" onClick={() => setEditingId(a.id)}>
-                  {a.note ? "Edit note" : "Add note"}
-                </button>
-              )}
-              <button
-                type="button"
-                className="link-button danger"
-                onClick={() => void removeAnnotation(a.id)}
-              >
-                Remove
-              </button>
-            </div>
-          </li>
-        ))}
-      </ol>
+                  <span>{f.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          {ordered.length === 0 && <p className="hint">Nothing matches.</p>}
+          {ordered.map(([key, items]) => (
+            <section key={key || "start"} className="notes-group" aria-label={titleOf(key)}>
+              <h3 className="notes-section">
+                {key ? <a href={`#${key}`}>{titleOf(key)}</a> : titleOf(key)}
+              </h3>
+              <ol className="notes-list">
+                {items.map((a) => {
+                  const isHighlight = a.end > a.start;
+                  return (
+                    <li key={a.id} className={`note-card${isHighlight ? "" : " note-pinned"}`} data-color={a.color}>
+                      {isHighlight && (
+                        <a href={`#${a.node_id}`} className="note-quote">
+                          {truncate(a.quote, 220)}
+                        </a>
+                      )}
+                      {editingId === a.id ? (
+                        <NoteEditor
+                          initial={a.note ?? ""}
+                          onSave={async (text) => {
+                            await updateNote(a.id, text);
+                            setEditingId(null);
+                          }}
+                          onCancel={() => setEditingId(null)}
+                        />
+                      ) : (
+                        a.note && <p className="note-text">{a.note}</p>
+                      )}
+                      <div className="note-actions">
+                        {isHighlight && (
+                          <div className="swatches small" role="group" aria-label="Color">
+                            {COLORS.map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                className={`swatch hl-${c}`}
+                                aria-label={`${c}${a.color === c ? " (current)" : ""}`}
+                                aria-pressed={a.color === c}
+                                onClick={() => void recolor(a.id, c)}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {editingId !== a.id && (
+                          <button type="button" className="link-button" onClick={() => setEditingId(a.id)}>
+                            {a.note ? "Edit note" : "Add note"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() =>
+                            draftCard(
+                              isHighlight
+                                ? { answer: a.quote, nodeId: a.node_id }
+                                : { question: a.note ?? "", nodeId: a.node_id },
+                            )
+                          }
+                        >
+                          Make a card
+                        </button>
+                        <button
+                          type="button"
+                          className="link-button danger"
+                          onClick={() => void removeAnnotation(a.id)}
+                        >
+                          {isHighlight ? "Remove highlight" : "Delete note"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
+        </>
+      )}
     </div>
   );
 }

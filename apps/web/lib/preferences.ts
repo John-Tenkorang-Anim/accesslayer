@@ -175,6 +175,17 @@ export const PREFERENCES: Preference[] = [
     defaultValue: "1",
   },
   {
+    key: "citations",
+    label: "Citation marks in the text",
+    group: "Source",
+    hint: "Marks like [12] open their reference when chosen. Hide them to read without interruptions.",
+    options: [
+      { value: "show", label: "Show" },
+      { value: "hide", label: "Hide" },
+    ],
+    defaultValue: "show",
+  },
+  {
     key: "pageMarkers",
     label: "Original page numbers",
     group: "Source",

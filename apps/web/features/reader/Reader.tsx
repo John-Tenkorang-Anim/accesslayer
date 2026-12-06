@@ -23,6 +23,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { DeleteButton } from "@/components/DeleteButton";
 import { type Annotation, type DocumentDetail, type ServerConfig, originalPdfUrl } from "@/lib/api";
+import { citingPassages, indexReferences, parseReferences } from "@/lib/citations";
 import type { IRNode, SemanticDocument } from "@/lib/ir";
 import { findMentions } from "@/lib/mentions";
 
@@ -38,6 +39,7 @@ import {
   ReaderFrame,
   ViewSwitch,
 } from "./ReaderToolbar";
+import { ReaderPopovers } from "./Popovers";
 import { ReadingProgress } from "./ReadingProgress";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { StudyProvider } from "./StudyContext";
@@ -66,6 +68,18 @@ export function Reader({
       .map((n) => [n.id, n]),
   );
   const kind = detail.filename.split(".").pop()?.toUpperCase() ?? "PDF";
+  const references = parseReferences(ir);
+  const citedIn = citingPassages(ir, indexReferences(references));
+  // Sections, and the section each passage is in, for grouping notes.
+  const sections: { id: string; title: string }[] = [];
+  const sectionOf: Record<string, string> = {};
+  for (const node of ir.nodes) {
+    if (node.type === "heading") {
+      sections.push({ id: node.id, title: [node.number, node.text].filter(Boolean).join(" ") });
+    } else if (sections.length > 0) {
+      sectionOf[node.id] = sections[sections.length - 1].id;
+    }
+  }
 
   return (
     <StudyProvider
@@ -76,6 +90,10 @@ export function Reader({
       webSearchAvailable={config?.web_search ?? false}
       blocks={blocks}
       mentions={findMentions(ir)}
+      references={references}
+      citedIn={citedIn}
+      sections={sections}
+      sectionOf={sectionOf}
     >
       <AppShell
         current="documents"
@@ -156,6 +174,7 @@ export function Reader({
         </ReaderFrame>
       </AppShell>
       <SelectionToolbar />
+      <ReaderPopovers />
       <StudyDock />
     </StudyProvider>
   );

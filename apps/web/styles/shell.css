@@ -270,3 +270,16 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(
   line-height: var(--leading);
   margin: 0 0 0.5rem;
 }
+
+/* Settings */
+.settings-page .card h2 { font-size: 1.1rem; margin: 0; }
+.status-line { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; }
+.status-line .hint { display: inline; }
+.status-ok { color: var(--ok); flex: none; }
+.status-line svg { flex: none; margin-top: 0.1rem; }
+.settings-page input[type="password"] { width: 100%; font-family: var(--font-mono); }
+.inline-field { display: flex; gap: 0.5rem; }
+.inline-field input { flex: 1; }
+.choice-list { display: flex; flex-direction: column; gap: 0.15rem; }
+.choice-list .choice { align-items: center; font-weight: 400; }
+.note-about select, .ai-questions-row select { width: auto; }

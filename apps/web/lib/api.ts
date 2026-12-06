@@ -160,6 +160,44 @@ export const study = {
     request<StudyResult<Explanation>>(`${docPath(id)}/explain`, json("POST", body)),
   ask: (id: string, body: AskBody) =>
     request<StudyResult<Answer>>(`${docPath(id)}/ask`, json("POST", body)),
+  practice: (
+    id: string,
+    body: { node_id?: string; level: ReadingLevel; count?: number; avoid?: string[] },
+  ) => request<StudyResult<PracticeSet>>(`${docPath(id)}/practice`, json("POST", body)),
+};
+
+export type PracticeSet = {
+  questions: { question: string; answer: string; passage_id: string }[];
+};
+
+// --- Connecting an AI model (Settings) -------------------------------------------------
+
+export type AIConnection = {
+  connected: boolean;
+  source: "app" | "environment" | null;
+  provider: string | null;
+  model: string | null;
+  model_label: string | null;
+  key_hint: string | null;
+  models: Record<string, string>;
+  can_change: boolean;
+  needs_admin_token: boolean;
+};
+
+const adminHeaders = (token?: string): Record<string, string> =>
+  token ? { "X-AccessLayer-Admin": token } : {};
+
+export const aiSettings = {
+  get: (token?: string) =>
+    request<AIConnection>("/settings/ai", { headers: adminHeaders(token) }),
+  connect: (body: { api_key: string; model: string }, token?: string) =>
+    request<AIConnection>("/settings/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...adminHeaders(token) },
+      body: JSON.stringify(body),
+    }),
+  disconnect: (token?: string) =>
+    request<AIConnection>("/settings/ai", { method: "DELETE", headers: adminHeaders(token) }),
 };
 
 export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";

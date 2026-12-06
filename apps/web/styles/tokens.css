@@ -44,7 +44,7 @@
   --warn-bg: rgb(255 159 10 / 0.12);
   --error: #c4111b;
   --error-bg: rgb(255 59 48 / 0.1);
-  --bar: rgb(255 255 255 / 0.92);
+  --bar: #ffffff;
   --material: rgb(246 246 248 / 0.82);
   --paper: #ffffff;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
@@ -120,7 +120,7 @@
     --warn-bg: rgb(255 214 10 / 0.14);
     --error: #ff6961;
     --error-bg: rgb(255 69 58 / 0.16);
-    --bar: rgb(28 28 30 / 0.92);
+    --bar: #1c1c1e;
     --material: rgb(28 28 30 / 0.82);
     --paper: #ffffff;
     --shadow-sm: none;
@@ -166,7 +166,7 @@
   --warn-bg: rgb(255 214 10 / 0.14);
   --error: #ff6961;
   --error-bg: rgb(255 69 58 / 0.16);
-  --bar: rgb(28 28 30 / 0.92);
+  --bar: #1c1c1e;
   --material: rgb(28 28 30 / 0.82);
   --paper: #ffffff;
   --shadow-sm: none;

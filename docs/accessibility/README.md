@@ -74,6 +74,18 @@ it, where the text mentions it, and its page in the original. The Visual
 Explorer shows the same on its own page, with the figure beside it. Data that
 was not recovered is said to be missing, never invented.
 
+**References that stay out of the way.** Citation marks ("[12]") are small
+buttons named "Reference 12" that open the reference in a non-modal dialog;
+Escape returns focus to the mark. A reading preference hides them entirely,
+and read aloud always skips them. The reference list is a native
+`<details>` (it opens without JavaScript), each entry links back to where it is
+cited, and titles are set apart from authors so the list can be scanned.
+
+**Highlights can be undone the same ways they are made.** Click a highlight
+for its menu (color, note, practice card, remove); select over it and the
+selection toolbar offers "Remove highlight"; or use the paragraph's •••
+menu, or the Notes tab, from the keyboard.
+
 **Study tools without a mouse.** Selecting text shows a toolbar, but every
 action in it (highlight, note, explain, ask, copy) is also in the ••• menu
 beside each paragraph, which is a real button with a list of buttons. The
@@ -81,8 +93,12 @@ study panel uses the ARIA tabs pattern; results of actions ("Highlighted.",
 "Copied.") are announced through a polite live region. Highlights are
 underlined as well as colored, so they don't rely on color alone.
 
-**Workspace.** Each answer is a list item tied to its line ("Line 3, people *
-share: 13153.6"), so screen-reader users hear which line produced it.
+**Workspace.** Practice shows one question at a time; "Show answer" moves
+focus to the answer, and "Again" / "Got it" are ordinary buttons. In the
+calculator, each answer is a list item tied to its line ("Line 3, people *
+share: 13153.6"), so screen-reader users hear which line produced it; keypad
+keys are named by what they do ("divide", "ans (previous answer)"), and the
+latest result is announced politely.
 
 **Windows High Contrast.** `forced-colors` styles keep borders and focus
 visible.

@@ -8,6 +8,7 @@ import type { IRNode } from "@/lib/ir";
 import { EquationBlock } from "./EquationBlock";
 import { FigureBlock } from "./FigureBlock";
 import { Passage } from "./Passage";
+import { ReferenceList } from "./References";
 import { TableBlock } from "./TableBlock";
 
 export function NodeView({ node, documentId }: { node: IRNode; documentId: string }) {
@@ -33,15 +34,7 @@ export function NodeView({ node, documentId }: { node: IRNode; documentId: strin
       );
 
     case "list": {
-      if (node.role === "references") {
-        return (
-          <ol id={node.id} className="references keep-markers" aria-label="References">
-            {node.items.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ol>
-        );
-      }
+      if (node.role === "references") return <ReferenceList nodeId={node.id} />;
       // Ordered items keep their printed markers ("(a)", "1."), so hide the
       // browser's own numbering to avoid "1. (a) …".
       const List = node.ordered ? "ol" : "ul";

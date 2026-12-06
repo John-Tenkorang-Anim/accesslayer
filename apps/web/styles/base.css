@@ -52,7 +52,8 @@ p, ul, ol, dl, figure, table { margin: 0 0 var(--paragraph-gap); }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 0.18em; }
 /* Links inside running text are underlined, so they never rely on color alone. */
-.passage-text a, .references a, .notice a, .prose a, .figure-missing a, dd a, .hint a, .card p a {
+.passage-text a, .references a, .notice a, .prose a, .figure-missing a, dd a, .hint a, .card p a,
+.empty-state a {
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
@@ -220,7 +221,9 @@ input::file-selector-button {
 }
 
 textarea,
+select,
 input[type="search"],
+input[type="password"],
 input[type="text"] {
   font: inherit;
   width: 100%;
@@ -233,7 +236,9 @@ input[type="text"] {
 }
 textarea { min-height: 3rem; resize: vertical; }
 textarea:focus-visible,
+select:focus-visible,
 input[type="search"]:focus-visible,
+input[type="password"]:focus-visible,
 input[type="text"]:focus-visible {
   background: var(--surface);
   border-color: var(--accent);

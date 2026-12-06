@@ -2,19 +2,21 @@
 
 /**
  * Study state shared by the whole reader: highlights and notes, AI
- * explanations, the "Ask" conversation, the workspace, and the side panel.
+ * explanations, the "Ask" conversation, practice cards, the calculator, the
+ * references, and the side panel.
  *
  * Paragraphs, the selection toolbar and the study panel all read and change
  * this state, so they stay in sync without reloading the page. Annotations are
- * saved on the AccessLayer server; the reading level and the workspace are
- * kept in this browser.
+ * saved on the AccessLayer server; the reading level, the calculator and the
+ * practice cards are kept in this browser.
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { setPreference } from "@/lib/preferences";
+import { type Reference, type ReferenceIndex, indexReferences } from "@/lib/citations";
 import type { IRNode } from "@/lib/ir";
 import type { Mention } from "@/lib/mentions";
+import { setPreference } from "@/lib/preferences";
 
 import {
   type Annotation,
@@ -27,6 +29,30 @@ import {
 } from "@/lib/api";
 
 export type PanelTab = "insights" | "chat" | "notes" | "workspace";
+export type WorkspaceTool = "practice" | "calculator";
+
+/** A question-and-answer card for practice, kept in this browser. */
+export type Card = {
+  id: string;
+  question: string;
+  answer: string;
+  /** The passage the answer comes from, if any. */
+  nodeId: string | null;
+  by: "you" | "ai";
+  model?: string;
+  /** Spaced review: box 1 comes back soonest; each "Got it" moves a card up. */
+  box: number;
+  due: number;
+};
+export type CardDraft = { question?: string; answer?: string; nodeId?: string | null };
+
+export type Section = { id: string; title: string };
+
+/** One small floating panel at a time: a citation's references, or a highlight's actions. */
+export type Popover =
+  | { kind: "citation"; keys: string[]; label: string; anchor: HTMLElement }
+  | { kind: "highlight"; id: string; anchor: HTMLElement }
+  | null;
 export type ReaderView = "accessible" | "original" | "split";
 
 export type ExplanationItem = {
@@ -68,6 +94,10 @@ type StudyState = {
   updateNote: (id: string, note: string) => Promise<void>;
   recolor: (id: string, color: HighlightColor) => Promise<void>;
   removeAnnotation: (id: string) => Promise<void>;
+  /** Remove several highlights at once (with their notes). */
+  removeHighlights: (ids: string[]) => Promise<void>;
+  /** A note about a passage or section, with nothing highlighted. */
+  pinNote: (nodeId: string, note: string) => Promise<boolean>;
   editingId: string | null;
   setEditingId: (id: string | null) => void;
 
@@ -101,6 +131,24 @@ type StudyState = {
   view: ReaderView;
   setView: (view: ReaderView) => void;
 
+  references: Reference[];
+  referenceIndex: ReferenceIndex;
+  citedIn: Record<string, string[]>;
+  sections: Section[];
+  sectionOf: Record<string, string>;
+  popover: Popover;
+  setPopover: (popover: Popover) => void;
+
+  cards: Card[];
+  addCards: (cards: Omit<Card, "id" | "box" | "due">[]) => void;
+  reviewCard: (id: string, remembered: boolean) => void;
+  deleteCard: (id: string) => void;
+  cardDraft: CardDraft | null;
+  draftCard: (draft: CardDraft) => void;
+  clearDraft: () => void;
+  workspaceTool: WorkspaceTool;
+  setWorkspaceTool: (tool: WorkspaceTool) => void;
+
   announce: (message: string) => void;
 };
 
@@ -119,6 +167,19 @@ export function useStudy(): StudyState {
 
 const LEVEL_KEY = "accesslayer-reading-level";
 const workspaceKey = (id: string) => `accesslayer-workspace-${id}`;
+const cardsKey = (id: string) => `accesslayer-cards-${id}`;
+
+/** Days until a card comes back, by box (1 = later today). */
+const REVIEW_DAYS = [0, 0, 1, 3, 7, 16, 35];
+const DAY = 24 * 60 * 60 * 1000;
+
+function store(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+  } catch {
+    /* private browsing: kept for this visit only */
+  }
+}
 
 function message(err: unknown): string {
   return err instanceof ApiError ? err.message : "Something went wrong. Please try again.";
@@ -132,10 +193,18 @@ export function StudyProvider({
   webSearchAvailable,
   blocks = {},
   mentions = {},
+  references = [],
+  citedIn = {},
+  sections = [],
+  sectionOf = {},
   children,
 }: {
   blocks?: Record<string, IRNode>;
   mentions?: Record<string, Mention[]>;
+  references?: Reference[];
+  citedIn?: Record<string, string[]>;
+  sections?: Section[];
+  sectionOf?: Record<string, string>;
   documentId: string;
   initialAnnotations: Annotation[];
   aiAvailable: boolean;
@@ -156,14 +225,35 @@ export function StudyProvider({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<ReaderView>("accessible");
   const [announcement, setAnnouncement] = useState("");
+  const [popover, setPopover] = useState<Popover>(null);
+  const [cards, setCards] = useState<Card[]>([]);
+  const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
+  const [workspaceTool, setWorkspaceTool] = useState<WorkspaceTool>("practice");
   const counter = useRef(0);
+  const referenceIndex = useMemo(() => indexReferences(references), [references]);
 
   // Restore browser-local state after hydration.
   useEffect(() => {
     const savedLevel = localStorage.getItem(LEVEL_KEY) as ReadingLevel | null;
     if (savedLevel) setLevelState(savedLevel);
     setWorkspaceState(localStorage.getItem(workspaceKey(documentId)) ?? "");
+    try {
+      setCards(JSON.parse(localStorage.getItem(cardsKey(documentId)) ?? "[]"));
+    } catch {
+      setCards([]);
+    }
   }, [documentId]);
+
+  const changeCards = useCallback(
+    (change: (all: Card[]) => Card[]) => {
+      setCards((all) => {
+        const next = change(all);
+        store(cardsKey(documentId), next);
+        return next;
+      });
+    },
+    [documentId],
+  );
 
   const announce = useCallback((text: string) => {
     // Clear first so repeating the same message is announced again.
@@ -263,13 +353,91 @@ export function StudyProvider({
       try {
         await study.deleteAnnotation(documentId, id);
         setAnnotations((all) => all.filter((a) => a.id !== id));
-        announce("Highlight removed.");
+        announce("Removed.");
       } catch (err) {
         announce(message(err));
       }
     },
     [documentId, announce],
   );
+
+  const removeHighlights = useCallback(
+    async (ids: string[]) => {
+      try {
+        await Promise.all(ids.map((id) => study.deleteAnnotation(documentId, id)));
+        setAnnotations((all) => all.filter((a) => !ids.includes(a.id)));
+        announce(ids.length === 1 ? "Highlight removed." : `${ids.length} highlights removed.`);
+      } catch (err) {
+        announce(message(err));
+      }
+    },
+    [documentId, announce],
+  );
+
+  const pinNote = useCallback(
+    async (nodeId: string, note: string) => {
+      try {
+        const created = await study.createAnnotation(documentId, {
+          node_id: nodeId,
+          start: 0,
+          end: 0,
+          quote: "",
+          note,
+        });
+        setAnnotations((all) => [...all, created]);
+        announce("Note saved.");
+        return true;
+      } catch (err) {
+        announce(message(err));
+        return false;
+      }
+    },
+    [documentId, announce],
+  );
+
+  const addCards = useCallback(
+    (fresh: Omit<Card, "id" | "box" | "due">[]) => {
+      const now = Date.now();
+      changeCards((all) => [
+        ...all,
+        // New cards are due at once.
+        ...fresh.map((c, i) => ({ ...c, id: `c${now.toString(36)}${i}`, box: 1, due: 0 })),
+      ]);
+      announce(fresh.length === 1 ? "Card added." : `${fresh.length} cards added.`);
+    },
+    [changeCards, announce],
+  );
+
+  const reviewCard = useCallback(
+    (id: string, remembered: boolean) => {
+      changeCards((all) =>
+        all.map((c) => {
+          if (c.id !== id) return c;
+          const box = remembered ? Math.min(c.box + 1, REVIEW_DAYS.length - 1) : 1;
+          return { ...c, box, due: Date.now() + REVIEW_DAYS[box] * DAY };
+        }),
+      );
+    },
+    [changeCards],
+  );
+
+  const deleteCard = useCallback(
+    (id: string) => {
+      changeCards((all) => all.filter((c) => c.id !== id));
+      announce("Card deleted.");
+    },
+    [changeCards, announce],
+  );
+
+  const draftCard = useCallback(
+    (draft: CardDraft) => {
+      setCardDraft(draft);
+      setWorkspaceTool("practice");
+      openPanel("workspace");
+    },
+    [openPanel],
+  );
+  const clearDraft = useCallback(() => setCardDraft(null), []);
 
   const explain = useCallback(
     (nodeId: string | null, quote: string | null = null) => {
@@ -367,6 +535,8 @@ export function StudyProvider({
       updateNote,
       recolor,
       removeAnnotation,
+      removeHighlights,
+      pinNote,
       editingId,
       setEditingId,
       level,
@@ -391,6 +561,22 @@ export function StudyProvider({
       select,
       view,
       setView,
+      references,
+      referenceIndex,
+      citedIn,
+      sections,
+      sectionOf,
+      popover,
+      setPopover,
+      cards,
+      addCards,
+      reviewCard,
+      deleteCard,
+      cardDraft,
+      draftCard,
+      clearDraft,
+      workspaceTool,
+      setWorkspaceTool,
       announce,
     }),
     [
@@ -403,6 +589,8 @@ export function StudyProvider({
       updateNote,
       recolor,
       removeAnnotation,
+      removeHighlights,
+      pinNote,
       editingId,
       level,
       setLevel,
@@ -424,6 +612,20 @@ export function StudyProvider({
       selectedId,
       select,
       view,
+      references,
+      referenceIndex,
+      citedIn,
+      sections,
+      sectionOf,
+      popover,
+      cards,
+      addCards,
+      reviewCard,
+      deleteCard,
+      cardDraft,
+      draftCard,
+      clearDraft,
+      workspaceTool,
       announce,
     ],
   );

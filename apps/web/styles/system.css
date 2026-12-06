@@ -38,6 +38,7 @@
 }
 
 @media print {
+  .reference-list details > :not(summary) { display: block !important; }
   .sidebar, .topbar, .skip-links, .reader-end, .study-dock, .study-panel, .passage-menu,
   .block-actions, .block-toolbar, .figure-actions, .selection-toolbar, .header-actions,
   .breadcrumb, .reading-progress, .original-view { display: none !important; }

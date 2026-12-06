@@ -182,30 +182,129 @@ test("reader works with JavaScript disabled", async ({ browser, page }) => {
   await context.close();
 });
 
-test("highlight a paragraph, write a note, and calculate in the workspace", async ({ page }) => {
+test("highlight, note, remove a highlight, and write a note on a section", async ({ page }) => {
   await uploadAndOpen(page);
 
   // Highlight through the paragraph menu (works without a mouse selection).
   const menu = page.getByRole("button", { name: "Actions for this paragraph" }).first();
   await menu.click();
   await page.getByRole("button", { name: "Add a note" }).click();
-  const note = page.getByRole("textbox", { name: "Note" });
+  const note = page.getByRole("textbox", { name: "Note", exact: true });
   await expect(note).toBeFocused();
   await note.fill("Check this against Table 1.");
   await note.press("ControlOrMeta+Enter");
   await expect(page.locator("mark.hl").first()).toBeVisible();
-  await expect(page.getByText("Check this against Table 1.")).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Study panel" });
+  await expect(panel.getByText("Check this against Table 1.")).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Notes are saved with the document.
   await page.reload();
   await expect(page.locator("mark.hl").first()).toBeVisible();
 
-  // Workspace: each line is calculated, names carry over.
-  await page.getByRole("tab", { name: "Workspace" }).click();
-  await page.getByRole("textbox", { name: "Workspace" }).fill("people = 120\npeople * 0.25");
-  await expect(page.getByRole("list", { name: "Results" })).toContainText("30");
+  // A highlight can be taken away again: click it, then remove it.
+  await page.locator("mark.hl").first().click();
+  const popover = page.getByRole("dialog", { name: "Highlight" });
+  await expect(popover).toBeVisible();
   await expectNoAxeViolations(page);
+  await popover.getByRole("button", { name: "Remove highlight and note" }).click();
+  await expect(page.locator("mark.hl")).toHaveCount(0);
+
+  // A note about a section, with nothing highlighted.
+  await page.getByRole("tab", { name: "Notes" }).click();
+  await panel.getByRole("textbox", { name: "New note" }).fill("Reread the method before the exam.");
+  await panel.getByRole("button", { name: "Save note" }).click();
+  await expect(panel.getByText("Reread the method before the exam.")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Delete note" })).toBeVisible();
+  await expectNoAxeViolations(page);
+});
+
+test("practise with cards and calculate in the workspace", async ({ page }) => {
+  await uploadAndOpen(page);
+  const panel = page.getByRole("complementary", { name: "Study panel" });
+
+  // Any paragraph can become a card; its text is the answer.
+  await page.getByRole("button", { name: "Actions for this paragraph" }).nth(1).click();
+  await page.getByRole("button", { name: "Make a practice card" }).click();
+  const question = panel.getByRole("textbox", { name: "Question" });
+  await expect(question).toBeFocused();
+  await expect(panel.getByRole("textbox", { name: "Answer" })).not.toBeEmpty();
+  await question.fill("What problem does the paper study?");
+  await panel.getByRole("button", { name: "Add card" }).click();
+  await expect(panel.getByText("to review")).toBeVisible();
+  await expectNoAxeViolations(page);
+
+  // Review: one question at a time, answer on request.
+  await panel.getByRole("button", { name: "Review 1 card" }).click();
+  await expect(panel.getByText("What problem does the paper study?")).toBeVisible();
+  await panel.getByRole("button", { name: "Show answer" }).click();
+  await expect(panel.getByRole("link", { name: "Find it in the text" })).toBeVisible();
+  await expectNoAxeViolations(page);
+  await panel.getByRole("button", { name: "Got it" }).click();
+  await expect(panel.getByText("Done for now")).toBeVisible();
+  await panel.getByRole("button", { name: "Back to practice" }).click();
+  await expect(panel.getByText("All caught up.", { exact: false })).toBeVisible();
+
+  // Calculator: lines are worked out as you type; the keypad types symbols.
+  await panel.getByRole("radio", { name: "Calculator" }).check();
+  const lines = panel.getByRole("textbox", { name: "Calculator lines" });
+  await lines.fill("people = 120\npeople * 0.25\n");
+  await lines.press("End");
+  await panel.getByRole("button", { name: "previous answer" }).click();
+  await panel.getByRole("button", { name: "times", exact: true }).click();
+  await panel.getByRole("button", { name: "2", exact: true }).click();
+  await expect(panel.getByRole("list", { name: "Results" })).toContainText("30");
+  await expect(panel.getByRole("list", { name: "Results" })).toContainText("60");
+  await expect(panel.locator(".calc-display-value")).toHaveText("60");
+  await expectNoAxeViolations(page);
+});
+
+test("citations open their reference and can be hidden", async ({ page }) => {
+  await uploadAndOpen(page);
+
+  // The reference list is folded away; the count is there at a glance.
+  const list = page.getByRole("region", { name: "Reference list" });
+  await expect(list.getByText("2 sources")).toBeVisible();
+  await expect(list.getByText("A paper about layout")).toBeHidden();
+
+  // A citation opens its reference where you are reading.
+  const cite = page.getByRole("button", { name: "Reference 1" });
+  await cite.click();
+  const dialog = page.getByRole("dialog", { name: "Reference 1" });
+  await expect(dialog.getByText("A. Author. A paper about layout. 2020.")).toBeVisible();
+  await expectNoAxeViolations(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(cite).toBeFocused();
+
+  // ...and from there, its place in the list, which links back to the text.
+  await cite.click();
+  await dialog.getByRole("button", { name: "Show in the reference list" }).click();
+  await expect(list.getByText("A paper about layout")).toBeVisible();
+  await expect(page.locator("#ref-1")).toBeFocused();
+  await expect(list.getByRole("link", { name: "Back to where it’s cited" })).toBeVisible();
+
+  // Reading without citation marks.
+  await page.getByRole("button", { name: "Reading settings" }).click();
+  await page
+    .getByRole("group", { name: "Citation marks in the text" })
+    .getByRole("radio", { name: "Hide" })
+    .check();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "Reference 1" })).toBeHidden();
+});
+
+test("the owner can connect an AI model in Settings", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { level: 1, name: "AI model" })).toBeVisible();
+  await expect(page.getByText("Not connected.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Anthropic API key")).toHaveAttribute("type", "password");
+  await expect(page.getByRole("radio", { name: /Claude Opus 5\.5/ })).toBeChecked();
+  await expectNoAxeViolations(page);
+
+  // An empty key is not sent.
+  await page.getByRole("button", { name: "Check and connect" }).click();
+  await expect(page.getByLabel("Anthropic API key")).toBeFocused();
 });
 
 test("a figure explains itself in the Insights panel and opens in the Visual Explorer", async ({ page }) => {
