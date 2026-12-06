@@ -15,7 +15,7 @@ import "@/styles/explorer.css";
 import "@/styles/system.css";
 
 export const metadata: Metadata = {
-  title: { default: "accessLayer: information without barriers", template: "%s · accessLayer" },
+  title: { default: "accessLayer: accessible versions of academic PDFs", template: "%s · accessLayer" },
   description:
     "Turn complex documents into accessible, navigable, interactive reading: headings, readable equations, real tables and understandable figures.",
 };

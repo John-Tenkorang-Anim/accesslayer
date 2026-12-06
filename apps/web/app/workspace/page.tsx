@@ -48,8 +48,8 @@ export default async function WorkspacePage() {
           <p className="eyebrow">Workspace</p>
           <h1>Overview</h1>
           <p className="lead-small">
-            Upload a document to read it your way: in the right order, with real tables,
-            readable equations and figures you can explore.
+            Upload a document to read it with headings in order, real tables, readable
+            equations and figures you can explore.
           </p>
         </header>
 

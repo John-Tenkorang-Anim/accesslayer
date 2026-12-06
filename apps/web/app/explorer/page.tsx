@@ -38,7 +38,7 @@ export default async function ExplorerIndex() {
       <main id="main" className="page-main" tabIndex={-1}>
         <header className="page-header">
           <p className="eyebrow">Visual explorer</p>
-          <h1>Understand figures, piece by piece</h1>
+          <h1>Figures</h1>
           <p className="lead-small">
             Open any figure to see it large, with its caption, the words printed in it, where the
             text mentions it, and where on the page it came from.
