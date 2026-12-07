@@ -61,7 +61,9 @@ cd services/api && .venv/bin/accesslayer-user create you@example.org
 ### Deploying
 
 The web app (Next.js) and the API (FastAPI with its worker) deploy separately,
-for example the web app on Vercel and the API on Render.
+for example the web app on Vercel and the API on Render. For a free setup (the API
+on an Oracle Cloud "Always Free" server), follow
+[deploy/oracle/README.md](deploy/oracle/README.md).
 
 - **API**: run `uvicorn accesslayer.api.app:app --host 0.0.0.0 --port $PORT`
   on a machine with a persistent disk. Set `ACCESSLAYER_DATA_DIR` to a folder
