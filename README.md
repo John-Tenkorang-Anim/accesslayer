@@ -60,18 +60,32 @@ cd services/api && .venv/bin/accesslayer-user create you@example.org
 
 ### Deploying
 
-The web app (Next.js) and the API (FastAPI with its worker) deploy separately,
-for example the web app on Vercel and the API on Render. For a free setup (the API
-on an Oracle Cloud "Always Free" server), follow
-[deploy/oracle/README.md](deploy/oracle/README.md).
+The API (with its document worker) goes on Render and the web app on Vercel.
+The browser talks only to the web app, which forwards `/api/...` to the API,
+so the sign-in cookie belongs to the web app's site.
 
-- **API**: run `uvicorn accesslayer.api.app:app --host 0.0.0.0 --port $PORT`
-  on a machine with a persistent disk. Set `ACCESSLAYER_DATA_DIR` to a folder
-  on that disk, `ACCESSLAYER_WEB_URL` to the web app's address, and
-  `ACCESSLAYER_ADMIN_TOKEN` so only you can change the AI connection.
-- **Web app**: set `API_URL` to the API's address before it is built. The
-  browser talks to the web app only; it forwards `/api/...` to the API, so the
-  sign-in cookie belongs to the web app's site.
+**API on Render.** The repository has a blueprint (`render.yaml`) and a
+`Dockerfile` for the API.
+
+1. In Render: **New → Blueprint**, pick this repository, and apply. It creates
+   `accesslayer-api` on the Standard plan (2 GB of memory, which text
+   recognition needs) with a 10 GB disk for documents and the database. It asks
+   for `ACCESSLAYER_WEB_URL`: leave it empty for now.
+2. When it is live, open `https://<service>.onrender.com/health`: it says
+   `{"status":"ok"}`.
+3. Sign-up is off. Create your account in the service's **Shell** tab:
+   `accesslayer-user create you@example.org`.
+4. The admin token for the Settings page is under **Environment**
+   (`ACCESSLAYER_ADMIN_TOKEN`).
+
+**Web app on Vercel.** Import the repository with **Root Directory**
+`apps/web`, and set `API_URL` to the Render address (no slash at the end).
+It is read while the site is built, so redeploy after changing it. Then put
+the Vercel address in Render's `ACCESSLAYER_WEB_URL`.
+
+To let anyone sign up, set `ACCESSLAYER_ALLOW_SIGNUP` to `true` on Render.
+For a free alternative to Render (an Oracle Cloud "Always Free" server), see
+[deploy/oracle/README.md](deploy/oracle/README.md).
 
 ### Optional: scanned PDFs
 
