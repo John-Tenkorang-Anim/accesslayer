@@ -22,7 +22,7 @@ a model registry, caching, and traceability of every output.
 
 ## Alternatives
 - *Calling the SDK directly from pipeline code.* Fast to write, impossible to audit, cache or swap.
-- *A local VLM.* Desirable for the privacy-preserving mode (README section 24); fits behind the same protocol later.
+- *A local VLM.* Desirable for the privacy-preserving mode ([project plan](../project-plan.md), section 24); fits behind the same protocol later.
 
 ## Consequences
 - Any AI text in the reader can be traced to an exact model, prompt and input.

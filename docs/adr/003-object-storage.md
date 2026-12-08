@@ -4,7 +4,7 @@
 
 ## Context
 Original PDFs and generated IR need durable storage. Production should use
-S3-compatible storage with private buckets and signed URLs (README section 23).
+S3-compatible storage with private buckets and signed URLs ([project plan](../project-plan.md), section 23).
 
 ## Decision
 A small `Storage` protocol (`put`, `get`, `exists`, `path`, `delete_prefix`) with a

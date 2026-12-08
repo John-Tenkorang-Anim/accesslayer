@@ -2,7 +2,7 @@
 
 Uploaded documents can be private: unpublished work, course materials,
 personal notes. Privacy is part of the architecture, not a later feature
-(README section 23).
+([project plan](project-plan.md), section 23).
 
 ## What happens to a document
 
