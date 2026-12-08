@@ -192,3 +192,12 @@ def test_accounts_can_be_made_on_the_command_line(monkeypatch, capsys, app):
 
     assert users.main(["list"]) == 0
     assert "owner@example.org\t0 documents" in capsys.readouterr().out
+
+
+def test_changes_are_saved_before_the_response_is_sent():
+    """A browser that acts on a response at once must find the change saved."""
+    from typing import get_args
+
+    from accesslayer.api.routes import SessionDep
+
+    assert get_args(SessionDep)[1].scope == "function"

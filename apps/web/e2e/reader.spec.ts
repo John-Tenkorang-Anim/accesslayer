@@ -23,6 +23,10 @@ function makeFixturePdf(): string {
 }
 
 async function expectNoAxeViolations(page: Page) {
+  // From the top: a control scrolled under the sticky top bar counts as too
+  // small (target-size), so the result would depend on where the last step
+  // left the page.
+  await page.evaluate(() => window.scrollTo(0, 0));
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
     .analyze();

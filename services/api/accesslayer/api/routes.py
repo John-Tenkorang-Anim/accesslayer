@@ -90,7 +90,11 @@ def db_session():
         yield session
 
 
-SessionDep = Annotated[Session, Depends(db_session)]
+# scope="function": commit before the response goes out. With the default
+# ("request"), FastAPI sends the response first and commits after, so a client
+# that acts on it at once (a new sign-in, an upload, a delete) can find the
+# change not saved yet.
+SessionDep = Annotated[Session, Depends(db_session, scope="function")]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 
