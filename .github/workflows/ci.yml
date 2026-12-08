@@ -46,6 +46,9 @@ jobs:
         run: npm run typecheck
       - working-directory: apps/web
         run: npm run build
+        env:
+          # The e2e tests run this build against their own API (playwright.config.ts).
+          API_URL: http://localhost:8100
       - working-directory: apps/web
         run: npm run test:e2e
       - uses: actions/upload-artifact@v4

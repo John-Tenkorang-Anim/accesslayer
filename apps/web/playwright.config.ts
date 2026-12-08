@@ -12,6 +12,7 @@ import { defineConfig } from "@playwright/test";
 
 const API_PORT = 8100;
 const WEB_PORT = 3100;
+const CI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -36,13 +37,16 @@ export default defineConfig({
       },
     },
     {
-      command: `npx next dev --port ${WEB_PORT}`,
+      // CI tests the production build (`npm run build` with API_URL set to the
+      // test API), so no page is compiled during a test. Locally, a dev server
+      // with its own build folder, beside `make dev`.
+      command: CI ? `npx next start --port ${WEB_PORT}` : `npx next dev --port ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}`,
       reuseExistingServer: false,
       timeout: 120_000,
       env: {
         API_URL: `http://localhost:${API_PORT}`,
-        NEXT_DIST_DIR: ".next-e2e",
+        NEXT_DIST_DIR: CI ? (process.env.NEXT_DIST_DIR ?? ".next") : ".next-e2e",
         NEXT_TELEMETRY_DISABLED: "1",
       },
     },

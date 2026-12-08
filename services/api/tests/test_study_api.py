@@ -185,6 +185,10 @@ def test_figure_is_served_as_svg_not_a_screenshot(client):
     # Second request comes from the stored export.
     assert client.get(f"/documents/{doc_id}/figures/{fig['id']}").content == r.content
     assert client.get(f"/documents/{doc_id}/figures/../x").status_code == 404
+    # The web app asks for the type alone.
+    head = client.head(f"/documents/{doc_id}/figures/{fig['id']}")
+    assert head.status_code == 200 and head.content == b""
+    assert head.headers["content-type"].startswith("image/svg+xml")
 
 
 def test_practice_questions_point_at_real_passages(client, provider):

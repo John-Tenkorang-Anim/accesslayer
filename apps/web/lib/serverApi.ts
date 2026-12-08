@@ -58,11 +58,13 @@ export const server = {
   /** How a figure is served: "image/svg+xml" for drawings, an image type for pictures. */
   figureType: async (id: string, nodeId: string): Promise<string | null> => {
     try {
+      // HEAD: only the headers. (Cancelling a GET's body can wait forever in
+      // production, where Next keeps a second copy of the response.)
       const res = await fetch(`${API_URL}${doc(id)}/figures/${encodeURIComponent(nodeId)}`, {
+        method: "HEAD",
         cache: "no-store",
         ...(await signedIn()),
       });
-      await res.body?.cancel();
       return res.ok ? (res.headers.get("content-type") ?? null) : null;
     } catch {
       return null;

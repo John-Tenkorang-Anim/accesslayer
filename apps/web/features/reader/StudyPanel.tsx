@@ -68,9 +68,12 @@ export function StudyPanel() {
     return () => document.removeEventListener("keydown", onKey);
   }, [panelOpen, closePanel]);
 
-  // Bring the panel into view and focus the active tab when it opens.
+  // Bring the panel into view and focus the active tab when it opens, unless
+  // what opened it already put focus inside (a new note, a practice card).
+  // Those run first, so taking focus here would pull it off the field.
   useEffect(() => {
-    if (panelOpen) tabRefs.current[tab]?.focus({ preventScroll: true });
+    if (!panelOpen || panelRef.current?.contains(document.activeElement)) return;
+    tabRefs.current[tab]?.focus({ preventScroll: true });
   }, [panelOpen, tab]);
 
   function onTabKey(e: React.KeyboardEvent, index: number) {

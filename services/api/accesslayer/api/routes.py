@@ -361,7 +361,8 @@ _FIGURE_TYPES = {
 _NODE_ID = re.compile(r"^n\d{1,7}$")
 
 
-@router.get("/documents/{document_id}/figures/{node_id}")
+# HEAD too: the web app asks for the type without downloading the figure.
+@router.api_route("/documents/{document_id}/figures/{node_id}", methods=["GET", "HEAD"])
 def get_figure(
     document_id: str, node_id: str, session: SessionDep, user: UserDep, storage: StorageDep
 ) -> Response:
