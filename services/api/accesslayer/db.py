@@ -53,7 +53,7 @@ class Base(DeclarativeBase):
 
 
 class JobState(enum.StrEnum):
-    """Explicit processing states (docs/project-plan.md, section 20).
+    """Explicit processing states.
 
     The order of the "running" states is the order the pipeline moves through.
     """
@@ -160,7 +160,7 @@ class Job(Base):
 
 
 class Prediction(Base):
-    """One AI model call (or cache hit). The model registry from docs/project-plan.md, section 16."""
+    """One AI model call (or cache hit): the model registry."""
 
     __tablename__ = "predictions"
 

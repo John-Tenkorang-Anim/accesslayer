@@ -1,6 +1,6 @@
 # Accessibility
 
-> If AccessLayer itself is inaccessible, the project has failed. ([project plan](../project-plan.md), section 6)
+> If AccessLayer itself is inaccessible, the project has failed.
 
 This page records how the application meets that bar, how it is tested, and
 the manual checks that automated tests cannot do.
@@ -56,7 +56,7 @@ token in `apps/web/styles/tokens.css`, with its contrast written beside it.
 line spacing, font (including a wide-letter font), light, dark, high-contrast
 and sepia colors, line length, tables as a grid or as a list, page markers,
 source links, reduced motion. These are capabilities, not disability
-"modes" ([project plan](../project-plan.md), section 40). They are applied before first paint, so the page
+"modes". They are applied before first paint, so the page
 never flashes in the wrong style.
 
 **Reflow and zoom.** Layout is fluid and in `rem`; pinch-zoom is never

@@ -82,7 +82,7 @@ apps/web/          Next.js reader (routes in app/, features/, Playwright tests i
 services/api/      Python API, document pipeline, job worker and tests
 benchmarks/        Annotated documents for evaluating the pipeline
 deploy/            Server setup scripts
-docs/              Architecture, Semantic IR, accessibility, privacy, project plan
+docs/              Architecture, Semantic IR, accessibility, privacy
 ```
 
 ## Documentation
@@ -93,5 +93,4 @@ docs/              Architecture, Semantic IR, accessibility, privacy, project pl
 - [Privacy and security](docs/privacy.md)
 - [Evaluation](docs/research/evaluation.md)
 - [Design decisions](docs/adr/)
-- [Original project plan](docs/project-plan.md)
 - [Contributing](CONTRIBUTING.md)

@@ -1,7 +1,7 @@
 # Evaluation
 
 > Do not make accessibility claims solely from automated metrics.
-> Never fabricate benchmark values. Publish measured results. ([project plan](../project-plan.md), sections 17 and 30)
+> Never fabricate benchmark values. Publish measured results.
 
 ## What exists in v0.1
 
@@ -40,13 +40,13 @@ record where they came from.
 - Figure descriptions: human ratings for correctness, coverage, usefulness and hallucination.
   The `feedback` and `predictions` tables already link each rating to the model and prompt version.
 - Equation accuracy against hand-written LaTeX.
-- Task-based user studies, with appropriate approval ([project plan](../project-plan.md), section 17): "Find Section 4",
+- Task-based user studies, with appropriate approval: "Find Section 4",
   "Locate the main result in Table 2", and so on, comparing the original PDF with AccessLayer
   on completion, time, errors and perceived usefulness.
 
 ## Failure categories to track
 
-From the [project plan](../project-plan.md), section 32: hallucinated figure descriptions, incorrect equations,
+Hallucinated figure descriptions, incorrect equations,
 table corruption, reading-order failure, heading hallucination, overconfident
 output. Each maps to a pipeline rule or a prompt, so a regression can be
 traced to its cause.
