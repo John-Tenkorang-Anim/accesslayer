@@ -25,8 +25,10 @@ function makeFixturePdf(): string {
 async function expectNoAxeViolations(page: Page) {
   // From the top: a control scrolled under the sticky top bar counts as too
   // small (target-size), so the result would depend on where the last step
-  // left the page.
-  await page.evaluate(() => window.scrollTo(0, 0));
+  // left the page. Instant, because the page scrolls smoothly: axe would
+  // otherwise run mid-scroll, with the breadcrumb still under the bar.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
     .analyze();
