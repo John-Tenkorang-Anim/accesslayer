@@ -24,10 +24,13 @@ from accesslayer.ai.types import (
     ExplainRequest,
     Explanation,
     FigureDescription,
+    FigureMatches,
     FigureRequest,
+    FindFigureRequest,
     ModelCall,
     ModelOutputError,
     ModelRefusal,
+    ModelUnavailable,
     PracticeRequest,
     PracticeSet,
     Source,
@@ -39,6 +42,27 @@ T = TypeVar("T", bound=BaseModel)
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 3}
 _MAX_RESUMES = 3
+
+
+def _unavailable(exc: anthropic.APIError) -> ModelUnavailable | None:
+    """A reason the reader can act on, for errors that retrying won't fix."""
+    if isinstance(exc, anthropic.AuthenticationError):
+        return ModelUnavailable(
+            "Anthropic no longer accepts the saved API key. Connect a new key in Settings."
+        )
+    if isinstance(exc, anthropic.PermissionDeniedError):
+        return ModelUnavailable(
+            "The saved API key isn't allowed to use this model. Check the key in Settings."
+        )
+    if isinstance(exc, anthropic.BadRequestError) and "credit balance" in str(exc).lower():
+        # Anthropic reports an empty balance as a 400 with no separate error type.
+        return ModelUnavailable(
+            "The Anthropic account for the saved key has run out of credit. Add credit "
+            "under Plans & Billing at console.anthropic.com, then try again."
+        )
+    if isinstance(exc, anthropic.RateLimitError):
+        return ModelUnavailable("The AI is busy right now. Try again in a minute.")
+    return None
 
 
 class AnthropicProvider:
@@ -88,6 +112,14 @@ class AnthropicProvider:
             output=PracticeSet,
         )
 
+    def find_figures(self, req: FindFigureRequest) -> ModelCall[FigureMatches]:
+        return self._call(
+            system=prompts.FIND_FIGURE_SYSTEM,
+            image_png=None,
+            text=prompts.find_figure_user_text(req),
+            output=FigureMatches,
+        )
+
     def ask(self, req: AskRequest) -> ModelCall[Answer]:
         """Answer a question about a paper, optionally searching the web.
 
@@ -124,12 +156,12 @@ class AnthropicProvider:
         if req.web_search:
             params["tools"] = [_WEB_SEARCH_TOOL]
 
-        response = self._client.beta.messages.create(messages=messages, **params)
+        response = self._create(messages=messages, **params)
         # A long server-side search can pause; send the turn back to resume it.
         resumes = 0
         while response.stop_reason == "pause_turn" and resumes < _MAX_RESUMES:
             messages.append({"role": "assistant", "content": response.content})
-            response = self._client.beta.messages.create(messages=messages, **params)
+            response = self._create(messages=messages, **params)
             resumes += 1
 
         if response.stop_reason == "refusal":
@@ -156,6 +188,18 @@ class AnthropicProvider:
             output_tokens=response.usage.output_tokens,
         )
 
+    def _create(self, **params):
+        try:
+            return self._client.beta.messages.create(**params)
+        except anthropic.APIError as exc:
+            raise (_unavailable(exc) or exc) from exc
+
+    def _parse(self, **params):
+        try:
+            return self._client.beta.messages.parse(**params)
+        except anthropic.APIError as exc:
+            raise (_unavailable(exc) or exc) from exc
+
     def _call(
         self, *, system: str, image_png: bytes | None, text: str, output: type[T]
     ) -> ModelCall[T]:
@@ -173,7 +217,7 @@ class AnthropicProvider:
                     },
                 },
             )
-        response = self._client.beta.messages.parse(
+        response = self._parse(
             model=self.model,
             max_tokens=16000,
             system=system,

@@ -142,6 +142,25 @@ class PracticeSet(BaseModel):
     questions: list[PracticeQuestion]
 
 
+@dataclass(frozen=True)
+class FindFigureRequest:
+    query: str
+    """What the reader remembers about the figure, in their own words."""
+    figures: tuple[tuple[str, str], ...]
+    """(key, everything known about the figure as text), for every candidate."""
+
+
+class FigureMatch(BaseModel):
+    key: str = Field(description="The key of a figure from the list.")
+    why: str = Field(description="One short sentence: what in the figure matches the request.")
+
+
+class FigureMatches(BaseModel):
+    matches: list[FigureMatch] = Field(
+        description="Up to five figures, best match first. Empty when nothing fits."
+    )
+
+
 class Source(BaseModel):
     title: str
     url: str
@@ -172,3 +191,11 @@ class ModelRefusal(Exception):
 
 class ModelOutputError(Exception):
     """The model answered, but not in a usable form (truncated, unparseable)."""
+
+
+class ModelUnavailable(Exception):
+    """The model can't be used until someone acts: no credit, a revoked key, a busy account.
+
+    The message is written for the reader, who sees it instead of a generic
+    "try again", since trying again won't help.
+    """

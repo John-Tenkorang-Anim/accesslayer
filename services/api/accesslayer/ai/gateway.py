@@ -32,9 +32,12 @@ from accesslayer.ai.types import (
     ExplainRequest,
     Explanation,
     FigureDescription,
+    FigureMatches,
     FigureRequest,
+    FindFigureRequest,
     ModelCall,
     ModelRefusal,
+    ModelUnavailable,
     PracticeRequest,
     PracticeSet,
 )
@@ -54,6 +57,7 @@ class ModelProvider(Protocol):
     def explain(self, req: ExplainRequest) -> ModelCall[Explanation]: ...
     def ask(self, req: AskRequest) -> ModelCall[Answer]: ...
     def practice(self, req: PracticeRequest) -> ModelCall[PracticeSet]: ...
+    def find_figures(self, req: FindFigureRequest) -> ModelCall[FigureMatches]: ...
 
 
 class StudyResult(BaseModel):
@@ -72,6 +76,9 @@ class EquationResult(BaseModel):
 
 
 class ModelGateway:
+    """Study calls (explain, ask, practice) raise ModelUnavailable, so the reader
+    learns why; calls made while processing a document return None instead."""
+
     def __init__(self, provider: ModelProvider) -> None:
         self.provider = provider
 
@@ -164,6 +171,7 @@ class ModelGateway:
             node_id=node_id or "document",
             input_hash=key,
             call=lambda: self.provider.explain(req),
+            raise_unavailable=True,
             output_type=Explanation,
         )
         return self._study_result(result, prompts.EXPLAIN_PROMPT_VERSION)
@@ -185,9 +193,32 @@ class ModelGateway:
             node_id=node_id or "document",
             input_hash=key,
             call=lambda: self.provider.practice(req),
+            raise_unavailable=True,
             output_type=PracticeSet,
         )
         return self._study_result(result, prompts.PRACTICE_PROMPT_VERSION)
+
+    def find_figures(self, *, document_id: str, req: FindFigureRequest) -> StudyResult | None:
+        """``document_id``: the document the call is recorded under (every
+        prediction belongs to one); the search itself can span several."""
+        key = _hash(
+            "find_figures",
+            self.provider.name,
+            self.provider.model,
+            prompts.FIND_FIGURE_PROMPT_VERSION,
+            json.dumps([req.query, req.figures], ensure_ascii=False),
+        )
+        result = self._run(
+            task="find_figures",
+            prompt_version=prompts.FIND_FIGURE_PROMPT_VERSION,
+            document_id=document_id,
+            node_id="figures",
+            input_hash=key,
+            call=lambda: self.provider.find_figures(req),
+            output_type=FigureMatches,
+            raise_unavailable=True,
+        )
+        return self._study_result(result, prompts.FIND_FIGURE_PROMPT_VERSION)
 
     def ask(self, *, document_id: str, req: AskRequest) -> StudyResult | None:
         # Answers depend on the conversation so far and on live web results,
@@ -209,6 +240,7 @@ class ModelGateway:
             node_id="document",
             input_hash=key,
             call=lambda: self.provider.ask(req),
+            raise_unavailable=True,
             output_type=Answer,
             use_cache=False,
         )
@@ -239,6 +271,7 @@ class ModelGateway:
         call,
         output_type,
         use_cache=True,
+        raise_unavailable=False,
     ):
         record = {
             "document_id": document_id,
@@ -262,6 +295,12 @@ class ModelGateway:
 
         try:
             result: ModelCall = call()
+        except ModelUnavailable as exc:
+            _record(**record, model=self.provider.model, status="error", error=str(exc))
+            log.warning("Model unavailable for %s on %s/%s: %s", task, document_id, node_id, exc)
+            if raise_unavailable:
+                raise
+            return None
         except ModelRefusal as exc:
             _record(**record, model=self.provider.model, status="refused", error=str(exc))
             log.info("Model declined %s for %s/%s: %s", task, document_id, node_id, exc)

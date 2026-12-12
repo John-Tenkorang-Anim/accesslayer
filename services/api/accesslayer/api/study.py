@@ -9,6 +9,7 @@
     POST   /documents/{id}/explain              a passage (or the whole paper) at a reading level
     POST   /documents/{id}/ask                  a question about the paper (web search optional)
     POST   /documents/{id}/practice             practice questions on the paper or one section
+    POST   /figures/find                        find a figure from a description, across documents
 
 Explain and ask send text to the configured AI provider, so they only work
 when the operator has enabled one, and only when a reader asks: each request
@@ -17,6 +18,7 @@ is one deliberate click. Nothing is sent in the background.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
@@ -28,6 +30,8 @@ from accesslayer.ai.types import (
     AskRequest,
     ChatTurn,
     ExplainRequest,
+    FindFigureRequest,
+    ModelUnavailable,
     PracticeRequest,
     ReadingLevel,
 )
@@ -41,7 +45,7 @@ from accesslayer.api.routes import (
 )
 from accesslayer.config import Settings
 from accesslayer.db import Annotation, Document, JobState, new_id, utcnow
-from accesslayer.ir.schema import SemanticDocument
+from accesslayer.ir.schema import Figure, SemanticDocument
 from accesslayer.ir.text import document_text, node_text, section_context, study_passages
 from accesslayer.storage import Storage, semantic_key
 
@@ -221,6 +225,15 @@ class AskIn(BaseModel):
 _UNAVAILABLE = "The AI could not answer right now. Please try again in a moment."
 
 
+@contextmanager
+def _explain_unavailable():
+    """Show why the model can't be used (no credit, a revoked key), not a generic retry."""
+    try:
+        yield
+    except ModelUnavailable as exc:
+        raise _problem(503, str(exc)) from exc
+
+
 @router.post("/documents/{document_id}/explain", response_model=StudyResult)
 def explain(
     document_id: str,
@@ -256,7 +269,8 @@ def explain(
             context=section_context(ir, node.id),
         )
 
-    result = gateway.explain(document_id=document.id, node_id=body.node_id, req=req)
+    with _explain_unavailable():
+        result = gateway.explain(document_id=document.id, node_id=body.node_id, req=req)
     if result is None:
         raise _problem(502, _UNAVAILABLE)
     return result
@@ -290,7 +304,8 @@ def ask(
         history=tuple(ChatTurn(role=t.role, text=t.text) for t in body.history),
         web_search=body.web_search and _web_search_allowed(settings),
     )
-    result = gateway.ask(document_id=document.id, req=req)
+    with _explain_unavailable():
+        result = gateway.ask(document_id=document.id, req=req)
     if result is None:
         raise _problem(502, _UNAVAILABLE)
     return result
@@ -334,7 +349,8 @@ def practice(
         count=body.count,
         avoid=tuple(q[:300] for q in body.avoid),
     )
-    result = gateway.practice(document_id=document.id, node_id=body.node_id, req=req)
+    with _explain_unavailable():
+        result = gateway.practice(document_id=document.id, node_id=body.node_id, req=req)
     if result is None:
         raise _problem(502, _UNAVAILABLE)
     # Keep only questions tied to a real passage, so every answer can be checked.
@@ -343,3 +359,82 @@ def practice(
     if not questions:
         raise _problem(502, _UNAVAILABLE)
     return result.model_copy(update={"output": {"questions": questions}})
+
+
+# --- Finding a figure from a description -------------------------------------------------
+
+MAX_SEARCH_DOCUMENTS = 12
+MAX_SEARCH_FIGURES = 300
+
+
+class FindFiguresIn(BaseModel):
+    query: str = Field(min_length=2, max_length=500)
+
+
+class FigureFound(BaseModel):
+    document_id: str
+    figure_id: str
+    why: str
+
+
+class FindFiguresOut(BaseModel):
+    matches: list[FigureFound]
+    model: str
+
+
+def _figure_text(ir: SemanticDocument, fig: Figure) -> str:
+    parts = [f"Document: {ir.title}"]
+    if fig.number:
+        parts.append(f"Figure {fig.number}")
+    if fig.caption:
+        parts.append(f"Caption: {fig.caption}")
+    if fig.title:
+        parts.append(f"Title in the figure: {fig.title}")
+    if fig.labels:
+        parts.append("Words in the figure: " + " · ".join(fig.labels[:40]))
+    if fig.description:
+        parts.append(f"Description: {fig.description.text}")
+    return "\n".join(parts)
+
+
+@router.post("/figures/find", response_model=FindFiguresOut)
+def find_figures(
+    body: FindFiguresIn,
+    session: SessionDep,
+    user: UserDep,
+    storage: StorageDep,
+    gateway: GatewayDep,
+) -> FindFiguresOut:
+    """The figures that match what a reader remembers, from the documents the
+    Visual explorer shows (their most recent ready ones)."""
+    gateway = _require_ai(gateway)
+    documents = session.scalars(
+        select(Document)
+        .where(Document.owner_id == user.id, Document.status == JobState.READY)
+        .order_by(Document.created_at.desc())
+        .limit(MAX_SEARCH_DOCUMENTS)
+    ).all()
+    figures: list[tuple[str, str]] = []
+    for document in documents:
+        if not storage.exists(semantic_key(document.id)):
+            continue
+        ir = SemanticDocument.model_validate_json(storage.get(semantic_key(document.id)))
+        for node in ir.nodes:
+            if isinstance(node, Figure) and node.region_detected:
+                figures.append((f"{document.id}/{node.id}", _figure_text(ir, node)))
+    figures = figures[:MAX_SEARCH_FIGURES]
+    if not figures:
+        return FindFiguresOut(matches=[], model="")
+
+    req = FindFigureRequest(query=body.query.strip(), figures=tuple(figures))
+    with _explain_unavailable():
+        result = gateway.find_figures(document_id=documents[0].id, req=req)
+    if result is None:
+        raise _problem(502, _UNAVAILABLE)
+    known = {key for key, _ in figures}
+    matches = []
+    for m in result.output.get("matches", []):
+        if m.get("key") in known:
+            document_id, figure_id = m["key"].split("/", 1)
+            matches.append(FigureFound(document_id=document_id, figure_id=figure_id, why=m["why"]))
+    return FindFiguresOut(matches=matches, model=result.model)

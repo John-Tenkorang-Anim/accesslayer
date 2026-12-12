@@ -11,6 +11,7 @@ from accesslayer.ai.types import (
     FigureRequest,
     ModelCall,
     ModelRefusal,
+    ModelUnavailable,
     Symbol,
 )
 from accesslayer.db import Document, JobState, Prediction, session_scope
@@ -107,11 +108,16 @@ def test_identical_input_is_served_from_cache():
 
 def test_refusals_and_errors_return_none_and_are_recorded():
     doc_id = make_document()
-    for exc, status in ((ModelRefusal("policy"), "refused"), (TimeoutError("slow"), "error")):
+    cases = (
+        (ModelRefusal("policy"), "refused"),
+        (TimeoutError("slow"), "error"),
+        (ModelUnavailable("no credit"), "error"),
+    )
+    for exc, status in cases:
         gateway = ModelGateway(FakeProvider(fail_with=exc))
         assert gateway.describe_figure(document_id=doc_id, node_id="n1", req=REQUEST) is None
         with session_scope() as session:
-            assert session.query(Prediction).filter_by(status=status).count() == 1
+            assert session.query(Prediction).filter_by(status=status).count() >= 1
 
 
 def test_enricher_adds_descriptions_without_touching_exact_content():

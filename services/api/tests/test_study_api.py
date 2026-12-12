@@ -6,7 +6,16 @@ from fastapi.testclient import TestClient
 from pdf_factory import journal_article, two_column_paper
 
 from accesslayer.ai.gateway import ModelGateway
-from accesslayer.ai.types import Answer, Explanation, ModelCall, Source, Term
+from accesslayer.ai.types import (
+    Answer,
+    Explanation,
+    FigureMatch,
+    FigureMatches,
+    ModelCall,
+    ModelUnavailable,
+    Source,
+    Term,
+)
 from accesslayer.api.app import create_app
 from accesslayer.api.study import get_gateway
 from accesslayer.db import Annotation, Prediction, session_scope
@@ -20,6 +29,7 @@ class StudyProvider:
     def __init__(self):
         self.explain_requests = []
         self.ask_requests = []
+        self.find_requests = []
 
     def explain(self, req):
         self.explain_requests.append(req)
@@ -27,6 +37,20 @@ class StudyProvider:
             output=Explanation(
                 explanation=f"Simple version for {req.level}.",
                 key_terms=[Term(term="exposure", meaning="seeing something")],
+            ),
+            model=self.model,
+            latency_ms=5.0,
+        )
+
+    def find_figures(self, req):
+        self.find_requests.append(req)
+        first = req.figures[0][0]
+        return ModelCall(
+            output=FigureMatches(
+                matches=[
+                    FigureMatch(key=first, why="Its caption matches."),
+                    FigureMatch(key="doc_made_up/n1", why="Not a real figure."),
+                ]
             ),
             model=self.model,
             latency_ms=5.0,
@@ -174,6 +198,20 @@ def test_ai_off_gives_a_clear_message():
         assert "Settings page" in r.json()["detail"]
 
 
+def test_an_unusable_key_says_why_instead_of_try_again(client, provider):
+    doc_id, _ = ready_document(client)
+    reason = "The Anthropic account for the saved key has run out of credit."
+
+    def out_of_credit(req):
+        raise ModelUnavailable(reason)
+
+    provider.explain = provider.ask = out_of_credit
+    for path, body in (("explain", {}), ("ask", {"question": "What is this about?"})):
+        r = client.post(f"/documents/{doc_id}/{path}", json=body)
+        assert r.status_code == 503
+        assert r.json()["detail"] == reason
+
+
 def test_figure_is_served_as_svg_not_a_screenshot(client):
     doc_id, ir = ready_document(client, journal_article())
     fig = next(n for n in ir["nodes"] if n["type"] == "figure")
@@ -241,3 +279,19 @@ def test_a_note_can_be_pinned_to_a_section_without_highlighting(client):
     body = r.json()
     assert body["note"] == "Reread this." and body["start"] == body["end"] == 0
     assert body["quote"] == heading["text"][:200]
+
+
+def test_find_a_figure_from_a_description(client, provider):
+    doc_id, ir = ready_document(client, journal_article())
+    fig = next(n for n in ir["nodes"] if n["type"] == "figure")
+
+    r = client.post("/figures/find", json={"query": "the chart with two lines"})
+
+    assert r.status_code == 200
+    # Only figures that exist are returned; a key the model made up is dropped.
+    assert r.json()["matches"] == [
+        {"document_id": doc_id, "figure_id": fig["id"], "why": "Its caption matches."}
+    ]
+    req = provider.find_requests[0]
+    assert req.query == "the chart with two lines"
+    assert all(key.startswith(f"{doc_id}/") for key, _ in req.figures)

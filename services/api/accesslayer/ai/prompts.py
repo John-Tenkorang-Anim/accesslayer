@@ -13,6 +13,7 @@ from accesslayer.ai.types import (
     EquationRequest,
     ExplainRequest,
     FigureRequest,
+    FindFigureRequest,
 )
 
 FIGURE_PROMPT_VERSION = "figure-v1"
@@ -20,6 +21,7 @@ EQUATION_PROMPT_VERSION = "equation-v1"
 EXPLAIN_PROMPT_VERSION = "explain-v1"
 ASK_PROMPT_VERSION = "ask-v1"
 PRACTICE_PROMPT_VERSION = "practice-v1"
+FIND_FIGURE_PROMPT_VERSION = "find-figure-v1"
 
 FIGURE_SYSTEM = """\
 You describe figures from academic documents for students who cannot see them, \
@@ -173,3 +175,22 @@ def practice_user_text(req) -> str:
         f"Write {req.count} practice questions about the passages below.\n\n"
         f"{avoid}{passages}"
     )
+
+
+FIND_FIGURE_SYSTEM = """\
+You help a reader find a figure they remember but cannot locate. They describe \
+it in their own words: what it showed, a shape, a topic, a word they saw. You \
+are given every candidate figure as text: its number, caption, the words \
+printed inside it, an AI description when one exists, and the document it is in.
+
+Pick the figures that match the reader's description, best first, at most five. \
+Match on meaning, not only on shared words: "the bar chart about sleep" matches \
+a figure whose caption says "hours of rest per group" and whose labels are bars. \
+Use only the keys you were given. If nothing fits, return no matches rather than \
+a weak guess. Each reason is one short plain sentence naming what matches.\
+"""
+
+
+def find_figure_user_text(req: FindFigureRequest) -> str:
+    figures = "\n".join(f'<figure key="{key}">\n{text}\n</figure>' for key, text in req.figures)
+    return f"The reader is looking for: {req.query}\n\nFigures:\n{figures}"
