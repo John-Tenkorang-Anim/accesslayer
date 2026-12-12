@@ -14,6 +14,7 @@
  * Cell values are always shown exactly as extracted; sorting only reorders rows.
  */
 
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { sourcePageHref } from "@/lib/api";
@@ -25,9 +26,14 @@ import { FeedbackForm } from "./FeedbackForm";
 import { blockLabel, captionBody } from "./labels";
 import { useStudy } from "./StudyContext";
 
-/** "1,234.5" -> 1234.5, "12%" -> 12, "−3" -> -3; null if the cell is not a number. */
+/** "1,234.5" -> 1234.5, "12%" -> 12, "$53,737" -> 53737, "−3" -> -3; null if not a number. */
 export function parseNumber(cell: string): number | null {
-  const cleaned = cell.trim().replace(/[,\s]/g, "").replace(/[−–]/g, "-").replace(/%$/, "");
+  const cleaned = cell
+    .trim()
+    .replace(/[,\s]/g, "")
+    .replace(/[−–]/g, "-")
+    .replace(/^([-+]?)[$€£¥]/, "$1")
+    .replace(/%$/, "");
   if (!/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(cleaned)) return null;
   return Number(cleaned);
 }
@@ -75,6 +81,19 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
     [header, node.rows],
   );
   const numeric = stats.filter((s) => s !== null);
+  // Largest size in each numeric column, for the bar under each value.
+  const scale = new Map(numeric.map((s) => [s.column, Math.max(...s.values.map(Math.abs)) || 1]));
+
+  function bar(column: number, cell: string) {
+    const max = scale.get(column);
+    const value = parseNumber(cell);
+    if (max === undefined || value === null) return null;
+    return (
+      <span className="cell-bar" aria-hidden="true">
+        <span style={{ width: `${Math.max((Math.abs(value) / max) * 100, 2)}%` }} />
+      </span>
+    );
+  }
 
   function toggleSort(column: number) {
     setSort((current) =>
@@ -102,6 +121,11 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
     <figure id={node.id} className="table-block" aria-labelledby={captionId}>
       <figcaption id={captionId}>
         <span className="figure-label">{label}.</span> {caption ?? "No caption."}
+        {node.structure_detected && (
+          <span className="table-size">
+            {node.rows.length} {node.rows.length === 1 ? "row" : "rows"} · {columns} columns
+          </span>
+        )}
       </figcaption>
 
       {node.structure_detected ? (
@@ -120,11 +144,19 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
                       key={i}
                       scope="col"
                       aria-sort={sort?.column === i ? sort.direction : undefined}
+                      data-numeric={scale.has(i) || undefined}
+                      data-sorted={sort?.column === i || undefined}
                     >
                       <button type="button" className="sort-button" onClick={() => toggleSort(i)}>
-                        {name}
+                        <span>{name}</span>
                         <span className="sort-indicator" aria-hidden="true">
-                          {sort?.column === i ? (sort.direction === "ascending" ? "▲" : "▼") : "↕"}
+                          {sort?.column !== i ? (
+                            <ArrowUpDown size={13} />
+                          ) : sort.direction === "ascending" ? (
+                            <ArrowUp size={13} />
+                          ) : (
+                            <ArrowDown size={13} />
+                          )}
                         </span>
                       </button>
                     </th>
@@ -136,12 +168,17 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
                   <tr key={r}>
                     {header.map((_, c) =>
                       c === 0 ? (
-                        <th key={c} scope="row">
+                        <th key={c} scope="row" data-sorted={sort?.column === c || undefined}>
                           {row[c] ?? ""}
                         </th>
                       ) : (
-                        <td key={c} data-numeric={parseNumber(row[c] ?? "") !== null || undefined}>
+                        <td
+                          key={c}
+                          data-numeric={parseNumber(row[c] ?? "") !== null || undefined}
+                          data-sorted={sort?.column === c || undefined}
+                        >
                           {row[c] ?? ""}
+                          {bar(c, row[c] ?? "")}
                         </td>
                       ),
                     )}
