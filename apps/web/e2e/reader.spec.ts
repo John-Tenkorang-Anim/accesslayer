@@ -165,13 +165,13 @@ test("reading settings apply immediately, persist, and return focus", async ({ p
   await expect(dialog).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Each setting's options show only once it is chosen from the list.
+  // The list holds only the groups; a group's settings show once it is chosen.
   await expect(dialog.getByLabel("High contrast")).toHaveCount(0);
-  await dialog.getByRole("button", { name: /^Text size/ }).click();
+  await dialog.getByRole("button", { name: "Text", exact: true }).click();
   await dialog.getByLabel("Largest").check();
-  await dialog.getByRole("button", { name: /^Colors/ }).click();
+  await dialog.getByRole("button", { name: "Color and motion" }).click();
   await dialog.getByLabel("High contrast").check();
-  await dialog.getByRole("button", { name: /^Show tables as/ }).click();
+  await dialog.getByRole("button", { name: "Figures, tables and math" }).click();
   await dialog.getByLabel("A list, one row at a time").check();
   await expect(page.locator("html")).toHaveAttribute("data-text-size", "200");
 
@@ -327,7 +327,7 @@ test("citations open their reference and can be hidden", async ({ page }) => {
 
   // Reading without citation marks.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: /^Citation marks in the text/ }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   await page
     .getByRole("group", { name: "Citation marks in the text" })
     .getByRole("radio", { name: "Hide" })

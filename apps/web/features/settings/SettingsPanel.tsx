@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Settings, laid out like a file explorer: every setting is listed on the
- * left under its group, and choosing one shows its options on the right.
+ * Settings, laid out like a file explorer: the groups are listed on the
+ * left (Text, Layout, …, AI model), and choosing one shows its settings and
+ * their options on the right.
  * On narrow screens the list and the options take turns, with a back arrow.
  *
  * Used by the gear button's dialog and by the /settings page. Reading
@@ -29,7 +30,7 @@ const AI_KEY = "ai";
 export function SettingsPanel({ initial, headingLevel = 3 }: { initial?: string; headingLevel?: 2 | 3 }) {
   const Heading = `h${headingLevel}` as "h3";
   const [prefs, setPrefs] = useState<Preferences>(defaults);
-  const [selected, setSelected] = useState(initial ?? PREFERENCES[0].key);
+  const [selected, setSelected] = useState<string>(initial === AI_KEY ? AI_KEY : PREFERENCE_GROUPS[0]);
   const [view, setView] = useState<"list" | "detail">(initial ? "detail" : "list");
   const [status, setStatus] = useState("");
   const baseId = useId();
@@ -57,47 +58,24 @@ export function SettingsPanel({ initial, headingLevel = 3 }: { initial?: string;
     setView("detail");
   }
 
-  const pref = PREFERENCES.find((p) => p.key === selected);
   const detailId = `${baseId}-detail`;
+  const sections = [...PREFERENCE_GROUPS, AI_KEY];
 
   return (
     <div className="settings-panel" data-view={view}>
       <nav className="settings-nav" aria-label="Settings">
-        {PREFERENCE_GROUPS.map((group) => (
-          <div key={group} className="settings-nav-group">
-            <p className="settings-nav-title" id={`${baseId}-${slug(group)}`}>
-              {group}
-            </p>
-            <ul role="list" aria-labelledby={`${baseId}-${slug(group)}`}>
-              {PREFERENCES.filter((p) => p.group === group).map((p) => (
-                <li key={p.key}>
-                  <NavItem
-                    label={p.label}
-                    value={p.options.find((o) => o.value === prefs[p.key])?.label}
-                    current={selected === p.key}
-                    controls={detailId}
-                    onClick={() => choose(p.key)}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        <div className="settings-nav-group">
-          <p className="settings-nav-title" id={`${baseId}-ai`}>
-            AI
-          </p>
-          <ul role="list" aria-labelledby={`${baseId}-ai`}>
-            <li>
+        <ul role="list">
+          {sections.map((key) => (
+            <li key={key}>
               <NavItem
-                label="AI model"
-                current={selected === AI_KEY}
+                label={key === AI_KEY ? "AI model" : key}
+                current={selected === key}
                 controls={detailId}
-                onClick={() => choose(AI_KEY)}
+                onClick={() => choose(key)}
               />
             </li>
-          </ul>
-        </div>
+          ))}
+        </ul>
         <div className="settings-nav-foot">
           <button type="button" className="link-button" onClick={resetAll}>
             Reset reading settings
@@ -113,46 +91,44 @@ export function SettingsPanel({ initial, headingLevel = 3 }: { initial?: string;
           <ArrowLeft size={16} aria-hidden="true" />
           All settings
         </button>
+        <Heading id={`${detailId}-title`} className="settings-detail-title">
+          {selected === AI_KEY ? "AI model" : selected}
+        </Heading>
         {selected === AI_KEY ? (
-          <>
-            <Heading id={`${detailId}-title`} className="settings-detail-title">
-              AI model
-            </Heading>
-            <AIConnectionForm />
-          </>
+          <AIConnectionForm />
         ) : (
-          pref && (
-            <fieldset className="settings-options">
-              <legend id={`${detailId}-title`} className="settings-detail-title">
-                {pref.label}
-              </legend>
-              {pref.hint && <p className="hint">{pref.hint}</p>}
-              <div className="pref-options">
-                {pref.options.map((option) => {
-                  const id = `${baseId}-${pref.key}-${option.value}`;
-                  return (
-                    <div className="choice" key={option.value}>
-                      <input
-                        type="radio"
-                        id={id}
-                        name={`${baseId}-${pref.key}`}
-                        value={option.value}
-                        checked={prefs[pref.key] === option.value}
-                        onChange={() => update(pref.key, option.value)}
-                      />
-                      <label htmlFor={id}>{option.label}</label>
-                    </div>
-                  );
-                })}
-              </div>
-              {pref.group === "Text" && (
-                <p className="preview-text">
-                  The quick brown fox jumps over the lazy dog. Figures, tables and equations
-                  keep a link to the page they came from.
-                </p>
-              )}
-            </fieldset>
-          )
+          <>
+            {PREFERENCES.filter((p) => p.group === selected).map((pref) => (
+              <fieldset key={pref.key} className="settings-options">
+                <legend className="settings-option-title">{pref.label}</legend>
+                {pref.hint && <p className="hint">{pref.hint}</p>}
+                <div className="pref-options">
+                  {pref.options.map((option) => {
+                    const id = `${baseId}-${pref.key}-${option.value}`;
+                    return (
+                      <div className="choice" key={option.value}>
+                        <input
+                          type="radio"
+                          id={id}
+                          name={`${baseId}-${pref.key}`}
+                          value={option.value}
+                          checked={prefs[pref.key] === option.value}
+                          onChange={() => update(pref.key, option.value)}
+                        />
+                        <label htmlFor={id}>{option.label}</label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ))}
+            {selected === "Text" && (
+              <p className="preview-text">
+                The quick brown fox jumps over the lazy dog. Figures, tables and equations keep
+                a link to the page they came from.
+              </p>
+            )}
+          </>
         )}
       </section>
     </div>
@@ -161,13 +137,11 @@ export function SettingsPanel({ initial, headingLevel = 3 }: { initial?: string;
 
 function NavItem({
   label,
-  value,
   current,
   controls,
   onClick,
 }: {
   label: string;
-  value?: string;
   current: boolean;
   controls: string;
   onClick: () => void;
@@ -181,12 +155,7 @@ function NavItem({
       onClick={onClick}
     >
       <span className="settings-nav-label">{label}</span>
-      {value && <span className="settings-nav-value">{value}</span>}
       <ChevronRight size={14} aria-hidden="true" className="settings-nav-chevron" />
     </button>
   );
-}
-
-function slug(text: string): string {
-  return text.toLowerCase().replace(/[^a-z]+/g, "-");
 }
