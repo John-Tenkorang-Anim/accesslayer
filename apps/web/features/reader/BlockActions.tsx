@@ -14,7 +14,8 @@ export function ExplainButton({ nodeId, label = "Explain simply" }: { nodeId: st
   const { explain } = study;
   return (
     // An empty node id means "the whole document".
-    <button type="button" className="text-button" onClick={() => explain(nodeId || null)}>
+    <button type="button" className="text-button ai-action" onClick={() => explain(nodeId || null)}>
+      <Sparkles size={14} aria-hidden="true" />
       {label}
     </button>
   );
@@ -27,12 +28,13 @@ export function AskButton({ nodeId }: { nodeId: string }) {
   return (
     <button
       type="button"
-      className="text-button"
+      className="text-button ai-action"
       onClick={() => {
         setAskFocus({ nodeId, quote: null });
-        openPanel("chat");
+        openPanel("ai");
       }}
     >
+      <Sparkles size={14} aria-hidden="true" />
       Ask about it
     </button>
   );
@@ -45,7 +47,7 @@ export function AskButton({ nodeId }: { nodeId: string }) {
 export function InsightButton({ nodeId, label }: { nodeId: string; label: string }) {
   const study = useOptionalStudy();
   if (!study) return null;
-  const pressed = study.selectedId === nodeId && study.tab === "insights";
+  const pressed = study.selectedId === nodeId && study.tab === "ai";
   const Icon = label.startsWith("Describe") ? Sparkles : Info;
   return (
     <button

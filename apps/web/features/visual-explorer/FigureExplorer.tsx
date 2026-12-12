@@ -11,7 +11,7 @@
  * AI-written. Nothing is invented to fill a gap; gaps are stated.
  */
 
-import { ArrowLeft, ArrowUpRight, FileText, Sparkles } from "lucide-react";
+import { ArrowUpRight, FileText, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { FigureImage } from "@/features/reader/FigureImage";
@@ -44,10 +44,10 @@ export function FigureExplorer({
   const words = figure.labels.filter((l) => !isNumbers(l));
   const kind =
     mediaType === "image/svg+xml"
-      ? "A vector drawing taken from the PDF itself (sharp at any zoom; its text is real text)"
+      ? "Vector drawing from the PDF"
       : mediaType
-        ? "The original picture embedded in the PDF, at full resolution"
-        : "Taken from the PDF itself";
+        ? "Original picture from the PDF"
+        : "From the PDF";
   const sure = figure.confidence >= 0.8 ? "High" : figure.confidence >= 0.6 ? "Medium" : "Low";
 
   return (
@@ -79,12 +79,6 @@ export function FigureExplorer({
               label={label}
               caption={null}
               actions={
-                <Link className="tool-button" href={`/documents/${documentId}#${figure.id}`}>
-                  <ArrowLeft size={16} aria-hidden="true" />
-                  Back to the document
-                </Link>
-              }
-              more={
                 source && (
                   <a className="tool-button" href={sourcePageHref(documentId, source)}>
                     <FileText size={16} aria-hidden="true" />
@@ -120,10 +114,7 @@ export function FigureExplorer({
           {figure.labels.length > 0 && (
             <section className="card" aria-labelledby="elements-heading">
               <h2 id="elements-heading">Elements printed in the figure</h2>
-              <p className="hint">
-                {figureWordsNote(figure)} Their roles (title, legend, label) are sorted by form
-                only: numbers apart from words.
-              </p>
+              <p className="hint">{figureWordsNote(figure)}</p>
               {words.length > 0 && (
                 <>
                   <h3 className="insight-label">
@@ -192,7 +183,7 @@ export function FigureExplorer({
                 <dt>Confidence</dt>
                 <dd>
                   {sure} ({Math.round(figure.confidence * 100)}%)
-                  {!figure.caption && "; no caption was found, so the figure may be unlabeled or mis-paired"}
+                  {!figure.caption && " · no caption found"}
                 </dd>
               </div>
               {figure.description && figure.description.uncertain.length > 0 && (

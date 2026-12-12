@@ -11,6 +11,7 @@
  * selection back to character offsets in the original text.
  */
 
+import { Sparkles } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Annotation } from "@/lib/api";
@@ -226,7 +227,7 @@ function PassageMenu({
       run: () => {
         close(false);
         setAskFocus({ nodeId, quote: null });
-        openPanel("chat");
+        openPanel("ai");
       },
     },
     {
@@ -296,8 +297,10 @@ function PassageMenu({
                   type="button"
                   // Move focus into the list so keyboard users land on the first action.
                   autoFocus={i === 0}
+                  className={action.ai ? "ai-action" : undefined}
                   onClick={action.run}
                 >
+                  {action.ai && <Sparkles size={14} aria-hidden="true" />}
                   {action.label}
                 </button>
               </li>

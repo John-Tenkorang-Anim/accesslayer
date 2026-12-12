@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AppShell } from "@/components/AppShell";
@@ -40,16 +39,9 @@ export default async function OriginalPage({ params, searchParams }: Props) {
     : undefined;
 
   return (
-    <AppShell current="documents">
+    <AppShell current="documents" back={`/documents/${id}`}>
     <main id="main" className="page-main narrow page-view" tabIndex={-1}>
-      <p>
-        <Link href={`/documents/${id}`}>Back to the accessible version</Link>
-      </p>
       <h1>Page {pageNumber} of the original</h1>
-      <p className="hint">
-        This is an image of the original PDF page. The accessible version has the same content as
-        text.
-      </p>
       {region && (
         <>
           <h2>The part you came from</h2>

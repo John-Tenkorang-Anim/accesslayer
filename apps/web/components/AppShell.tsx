@@ -3,7 +3,7 @@
  * navigation, and on document pages the document's outline) and a top bar.
  *
  *   ┌──────────┬──────────────────────────────────────┐
- *   │ brand    │ top bar: page tools · settings · theme │
+ *   │ brand    │ top bar: back · page tools · theme · ⚙ │
  *   │ upload   ├──────────────────────────────────────┤
  *   │ nav      │                                      │
  *   │ outline  │            page content              │
@@ -14,35 +14,37 @@
  * the skip link. On narrow screens the sidebar sits above the page.
  */
 
-import { House, Library, ScanSearch, Settings, SlidersHorizontal, Upload } from "lucide-react";
+import { House, Library, ScanSearch, Upload } from "lucide-react";
 import Link from "next/link";
 
 import { AccountMenu } from "@/features/account/AccountMenu";
 import { SettingsDialog } from "@/features/preferences/SettingsDialog";
 
+import { BackButton } from "./BackButton";
 import { Brand } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
 
-export type Section = "workspace" | "documents" | "explorer" | "preferences" | "settings";
+export type Section = "workspace" | "documents" | "explorer";
 
 const NAV: { key: Section; href: string; label: string; Icon: typeof House }[] = [
   { key: "workspace", href: "/workspace", label: "Overview", Icon: House },
   { key: "documents", href: "/workspace#documents", label: "My documents", Icon: Library },
   { key: "explorer", href: "/explorer", label: "Visual explorer", Icon: ScanSearch },
-  { key: "preferences", href: "/preferences", label: "Reading preferences", Icon: SlidersHorizontal },
-  { key: "settings", href: "/settings", label: "Settings", Icon: Settings },
 ];
 
 export function AppShell({
   current,
   layout = "page",
+  back = "/workspace",
   sidebar,
   topbarStart,
   topbarEnd,
   children,
 }: {
   current?: Section;
-  layout?: "page" | "reader";
+  layout?: "page" | "reader" | "focus";
+  /** Where the back arrow goes when there is no previous page; null hides it. */
+  back?: string | null;
   /** Extra sidebar content under the main navigation (e.g. a document outline). */
   sidebar?: React.ReactNode;
   topbarStart?: React.ReactNode;
@@ -77,11 +79,14 @@ export function AppShell({
 
       <div className="app-main">
         <header className="topbar">
-          <div className="topbar-start">{topbarStart}</div>
+          <div className="topbar-start">
+            {back !== null && current !== "workspace" && <BackButton fallback={back} />}
+            {topbarStart}
+          </div>
           <div className="topbar-end">
             {topbarEnd}
-            <SettingsDialog />
             <ThemeToggle />
+            <SettingsDialog />
           </div>
         </header>
         {children}

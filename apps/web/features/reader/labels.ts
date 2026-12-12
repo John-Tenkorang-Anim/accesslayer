@@ -28,8 +28,8 @@ export function figureCaption(node: { caption: string | null; title?: string | n
 /** How the words listed for a figure were found, said plainly. */
 export function figureWordsNote(node: { labels_from?: string }): string {
   return node.labels_from === "ocr"
-    ? "Read from the picture by text recognition: a letter or number may be misread, so check against the image."
-    : "Read from the PDF’s own text, so spelling and numbers are exact.";
+    ? "Read by text recognition. Check against the image."
+    : "Exactly as printed in the PDF.";
 }
 
 /** Short name used in lists: "Figure 3: Training loss falls…". */

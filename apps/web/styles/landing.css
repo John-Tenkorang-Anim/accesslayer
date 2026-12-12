@@ -106,7 +106,8 @@
 .landing-band { background: var(--bg); }
 .section-lead { color: var(--muted); font-size: 1.08rem; line-height: 1.65; max-width: 46rem; margin: 0 0 2rem; }
 
-.pillars { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 1rem; }
+.pillars { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+@media (min-width: 60rem) { .pillars { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .pillar { background: var(--bg); border-radius: var(--radius-lg); padding: 1.5rem; }
 .landing-band .pillar { background: var(--surface); }
 .pillar h3 { font-size: 1.05rem; margin: 0.85rem 0 0.4rem; }

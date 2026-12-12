@@ -2,10 +2,10 @@
  * The reader: a document rebuilt as a calm, readable page, in three panels.
  *
  *   ┌──────────────┬───────────────────────────────┬────────────────────┐
- *   │ sidebar      │ top bar: search · view · read aloud · export · aA   │
+ *   │ sidebar      │ top bar: ← · search · view · read aloud · export · ⚙ │
  *   │  brand, nav  ├───────────────────────────────┬────────────────────┤
- *   │  Contents:   │ reading canvas                │ Insights · Notes · │
- *   │  sections,   │  (or the original PDF, or     │ Chat · Workspace   │
+ *   │  Contents:   │ reading canvas                │ AI · Notes ·       │
+ *   │  sections,   │  (or the original PDF, or     │ Workspace          │
  *   │  figures,    │   both side by side)          │                    │
  *   │  tables, eqs │                               │                    │
  *   └──────────────┴───────────────────────────────┴────────────────────┘
@@ -13,7 +13,7 @@
  * The text itself is server-rendered semantic HTML (h1-h6, p, figure, table,
  * MathML), so it is readable with JavaScript off and navigable with every
  * screen reader's heading, landmark, list and table commands. Highlights,
- * notes, insights, chat and the workspace are layered on by client
+ * notes, AI and the workspace are layered on by client
  * components that share one StudyProvider. Either side panel can be hidden.
  */
 
@@ -148,7 +148,7 @@ export function Reader({
                   </p>
                   <h1 id="document-title">{ir.title}</h1>
                   <div className="header-actions">
-                    <ExplainButton nodeId="" label="Summarize it for me" />
+                    <ExplainButton nodeId="" label="Summarize" />
                     <a className="text-button" href={originalPdfUrl(ir.document_id)}>
                       Open the original
                     </a>
@@ -167,15 +167,8 @@ export function Reader({
               </article>
 
               <footer className="reader-end">
-                <p>
-                  Done with this document? Deleting removes the file, this version and your
-                  notes.
-                </p>
+                <p>Deleting removes the file and your notes.</p>
                 <DeleteButton documentId={ir.document_id} name={ir.title} redirectTo="/workspace" />
-                <p className="hint">
-                  AI-written descriptions are always labeled and can contain mistakes; the original
-                  is one click away.
-                </p>
               </footer>
             </div>
             <OriginalView documentId={ir.document_id} />

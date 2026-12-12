@@ -1,10 +1,8 @@
 "use client";
 
 /**
- * Insights: what AccessLayer knows about the part of the document you chose.
- *
- * Choose "Describe figure" (or "Details" on an equation or table) and this
- * panel shows, for that block:
+ * What AccessLayer knows about the figure, table or equation you chose,
+ * shown at the top of the AI tab:
  * - what it is and what it says (AI-written text only when it exists, and
  *   always labeled as AI-written),
  * - the words printed inside a figure, the equation in words, a table's shape,
@@ -36,13 +34,13 @@ export function BlockInsight() {
           <KindIcon node={node} />
         </span>
         <h2 id="insight-title" className="insight-title">
-          {node.type === "figure" ? "Figure understanding" : node.type === "equation" ? "Equation details" : "Table details"}
+          {node.type === "figure" ? "Figure" : node.type === "equation" ? "Equation" : "Table"}
           <span className="insight-subtitle">{blockLabel(node)}</span>
         </h2>
         <button
           type="button"
           className="icon-button"
-          aria-label="Stop showing details for this block"
+          aria-label="Close details"
           onClick={() => select(null)}
         >
           <X size={16} aria-hidden="true" />
@@ -113,7 +111,7 @@ function FigureInsight({ node }: { node: FigureNode }) {
           <div className="insight-empty">
             <button type="button" className="button button-small" onClick={() => explain(node.id)}>
               <Sparkles size={16} aria-hidden="true" />
-              Explain it with AI
+              Explain it
             </button>
           </div>
         )
@@ -123,7 +121,7 @@ function FigureInsight({ node }: { node: FigureNode }) {
         <div>
           <h3 className="insight-label">Words printed in the figure</h3>
           {node.labels_from === "ocr" && (
-            <p className="hint">Read from the picture by text recognition; check against the image.</p>
+            <p className="hint">Read by text recognition.</p>
           )}
           <ul className="token-list" role="list">
             {node.labels.slice(0, 40).map((label, i) => (
@@ -173,11 +171,7 @@ function EquationInsight({ node }: { node: EquationNode }) {
           <p>{node.explanation.text}</p>
         </div>
       )}
-      <p className="hint">
-        {node.mathml
-          ? "Rebuilt from where the symbols sit on the page, and shown as real math your screen reader can read."
-          : "This one could not be rebuilt from the page, so it is shown as text. Compare with the original."}
-      </p>
+      {!node.mathml && <p className="hint">Shown as text. Compare with the original.</p>}
       {tex && <CopyButton text={tex} label="Copy LaTeX" />}
     </>
   );
@@ -198,9 +192,6 @@ function TableInsight({ node }: { node: TableNode }) {
       ) : (
         <p>The rows and columns of this table could not be recovered.</p>
       )}
-      <p className="hint">
-        Values are shown exactly as printed. Sorting a column only reorders rows.
-      </p>
     </>
   );
 }
@@ -244,7 +235,7 @@ function Provenance({ node }: { node: IRNode }) {
         )}
         <div>
           <dt>Read from</dt>
-          <dd>{node.origin === "ocr" ? "Text recognition (OCR) of a scanned page" : "The PDF’s own text and drawings"}</dd>
+          <dd>{node.origin === "ocr" ? "Text recognition (OCR)" : "The PDF’s own text and drawings"}</dd>
         </div>
         <div>
           <dt>Confidence</dt>

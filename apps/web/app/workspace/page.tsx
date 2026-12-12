@@ -50,8 +50,7 @@ export default async function WorkspacePage() {
           <p className="eyebrow">Workspace</p>
           <h1>Overview</h1>
           <p className="lead-small">
-            Upload a document to read it with headings in order, real tables, readable
-            equations and figures you can explore.
+            Upload a PDF or e-book to read, listen to and study it.
           </p>
         </header>
 
@@ -98,7 +97,7 @@ export default async function WorkspacePage() {
           {documents.length === 0 ? (
             <div className="card empty-state">
               <p className="empty-title">Nothing here yet.</p>
-              <p>Your documents will appear here after you upload one.</p>
+              <p>Upload a document to get started.</p>
             </div>
           ) : (
             <ul className="doc-grid" role="list">

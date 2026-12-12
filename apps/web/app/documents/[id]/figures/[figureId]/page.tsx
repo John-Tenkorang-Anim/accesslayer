@@ -38,7 +38,7 @@ export default async function FigurePage({ params }: Props) {
   const mediaType = await server.figureType(id, figureId);
 
   return (
-    <AppShell current="explorer">
+    <AppShell current="explorer" layout="focus" back={`/documents/${id}#${figureId}`}>
       <main id="main" className="page-main wide" tabIndex={-1}>
         <FigureExplorer
           documentId={id}

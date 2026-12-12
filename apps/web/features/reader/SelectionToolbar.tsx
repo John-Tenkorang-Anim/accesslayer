@@ -10,6 +10,7 @@
  * selecting with a mouse.
  */
 
+import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { HighlightColor } from "@/lib/api";
@@ -186,18 +187,20 @@ export function SelectionToolbar() {
         <>
           <button
             type="button"
+            className="ai-action"
             onClick={() => {
               explain(selected.nodeId, selected.quote);
               done();
             }}
           >
+            <Sparkles size={14} aria-hidden="true" />
             Explain
           </button>
           <button
             type="button"
             onClick={() => {
               setAskFocus({ nodeId: selected.nodeId, quote: selected.quote });
-              openPanel("chat");
+              openPanel("ai");
               done();
             }}
           >

@@ -119,7 +119,7 @@ export function CodeBlock({ node, documentId }: { node: CodeNode; documentId: st
   const askAboutChange = () => {
     if (!study) return;
     const quote = `Original code and my edited version (as a diff):\n${diffText(diff)}`.slice(0, 3_900);
-    study.openPanel("chat");
+    study.openPanel("ai");
     void study.ask(
       "I changed this code. What does my change do, and how would the result differ from the original?",
       false,

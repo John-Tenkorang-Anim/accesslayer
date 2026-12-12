@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Study state shared by the whole reader: highlights and notes, AI
- * explanations, the "Ask" conversation, practice cards, the calculator, the
+ * Study state shared by the whole reader: highlights and notes, the AI
+ * conversation (explanations and questions in one thread), practice cards, the calculator, the
  * references, and the side panel.
  *
  * Paragraphs, the selection toolbar and the study panel all read and change
@@ -28,7 +28,7 @@ import {
   study,
 } from "@/lib/api";
 
-export type PanelTab = "insights" | "chat" | "notes" | "workspace";
+export type PanelTab = "ai" | "notes" | "workspace";
 export type WorkspaceTool = "practice" | "calculator";
 
 /** A question-and-answer card for practice, kept in this browser. */
@@ -55,24 +55,20 @@ export type Popover =
   | null;
 export type ReaderView = "accessible" | "original" | "split";
 
-export type ExplanationItem = {
-  key: string;
-  nodeId: string | null;
-  quote: string | null;
-  level: ReadingLevel;
-  status: "loading" | "done" | "error";
-  result?: Explanation;
-  model?: string;
-  error?: string;
-};
-
+/** One turn of the AI conversation. "Explain" and questions share the thread. */
 export type ChatMessage = {
+  id: string;
   role: "user" | "assistant";
   text: string;
+  /** A reply still being written, or one that failed. */
+  status?: "loading" | "error";
+  terms?: Explanation["key_terms"];
   sources?: Answer["sources"];
+  /** What the question was about: a quote, shown on the question. */
   focus?: string | null;
+  /** The passage it was about, to jump back to. */
+  nodeId?: string | null;
   model?: string;
-  error?: boolean;
 };
 
 export type AskFocus = { nodeId: string; quote: string | null } | null;
@@ -103,7 +99,6 @@ type StudyState = {
 
   level: ReadingLevel;
   setLevel: (level: ReadingLevel) => void;
-  explanations: ExplanationItem[];
   explain: (nodeId: string | null, quote?: string | null) => void;
 
   chat: ChatMessage[];
@@ -181,6 +176,13 @@ function store(key: string, value: unknown) {
   }
 }
 
+/** The opening words of a passage, to show what a question was about. */
+function passageSnippet(nodeId: string): string | null {
+  const text = document.getElementById(nodeId)?.textContent?.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
+}
+
 function message(err: unknown): string {
   return err instanceof ApiError ? err.message : "Something went wrong. Please try again.";
 }
@@ -215,13 +217,12 @@ export function StudyProvider({
   const [annotations, setAnnotations] = useState(initialAnnotations);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [level, setLevelState] = useState<ReadingLevel>("grade5");
-  const [explanations, setExplanations] = useState<ExplanationItem[]>([]);
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [askFocus, setAskFocus] = useState<AskFocus>(null);
   const [asking, setAsking] = useState(false);
   const [workspace, setWorkspaceState] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
-  const [tab, setTab] = useState<PanelTab>("insights");
+  const [tab, setTab] = useState<PanelTab>("ai");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<ReaderView>("accessible");
   const [announcement, setAnnouncement] = useState("");
@@ -297,7 +298,7 @@ export function StudyProvider({
   const select = useCallback(
     (nodeId: string | null) => {
       setSelectedId(nodeId);
-      if (nodeId) openPanel("insights");
+      if (nodeId) openPanel("ai");
     },
     [openPanel],
   );
@@ -439,13 +440,31 @@ export function StudyProvider({
   );
   const clearDraft = useCallback(() => setCardDraft(null), []);
 
+  const nextId = useCallback(() => {
+    counter.current += 1;
+    return `m${counter.current}`;
+  }, []);
+
+  /** Fill in, or fail, the assistant reply with this id. */
+  const settle = useCallback((id: string, change: Partial<ChatMessage>) => {
+    setChat((all) => all.map((m) => (m.id === id ? { ...m, status: undefined, ...change } : m)));
+  }, []);
+
   const explain = useCallback(
     (nodeId: string | null, quote: string | null = null) => {
-      counter.current += 1;
-      const key = `x${counter.current}`;
-      const item: ExplanationItem = { key, nodeId, quote, level, status: "loading" };
-      setExplanations((all) => [item, ...all]);
-      setTab("insights");
+      const replyId = nextId();
+      setChat((all) => [
+        ...all,
+        {
+          id: nextId(),
+          role: "user",
+          text: nodeId === null ? "Summarize the whole document" : "Explain this simply",
+          focus: quote ?? (nodeId ? passageSnippet(nodeId) : null),
+          nodeId,
+        },
+        { id: replyId, role: "assistant", text: "", status: "loading" },
+      ]);
+      setTab("ai");
       setPanelOpen(true);
       if (document.documentElement.dataset.panel === "hide") setPreference("panel", "show");
       announce("Explaining…");
@@ -456,34 +475,37 @@ export function StudyProvider({
           ...(quote ? { quote } : {}),
         })
         .then((res) => {
-          setExplanations((all) =>
-            all.map((x) =>
-              x.key === key ? { ...x, status: "done", result: res.output, model: res.model } : x,
-            ),
-          );
+          settle(replyId, {
+            text: res.output.explanation,
+            terms: res.output.key_terms,
+            model: res.model,
+          });
           announce("Explanation ready.");
         })
         .catch((err) => {
-          setExplanations((all) =>
-            all.map((x) => (x.key === key ? { ...x, status: "error", error: message(err) } : x)),
-          );
+          settle(replyId, { text: message(err), status: "error" });
           announce(message(err));
         });
     },
-    [documentId, level, announce],
+    [documentId, level, announce, nextId, settle],
   );
 
   const ask = useCallback(
     async (question: string, webSearch: boolean, focusOverride?: AskFocus) => {
       const history = chat
-        .filter((m) => !m.error)
+        .filter((m) => !m.status && m.text)
         .slice(-10)
         .map(({ role, text }) => ({ role, text }));
       // A block can ask about something of its own (e.g. edited code) without
       // the person choosing it first.
       const focus = focusOverride !== undefined ? focusOverride : askFocus;
       if (focusOverride !== undefined) setAskFocus(focusOverride);
-      setChat((all) => [...all, { role: "user", text: question, focus: focus?.quote ?? null }]);
+      const replyId = nextId();
+      setChat((all) => [
+        ...all,
+        { id: nextId(), role: "user", text: question, focus: focus?.quote ?? null, nodeId: focus?.nodeId },
+        { id: replyId, role: "assistant", text: "", status: "loading" },
+      ]);
       setAsking(true);
       try {
         const res = await study.ask(documentId, {
@@ -494,19 +516,16 @@ export function StudyProvider({
           ...(focus ? { node_id: focus.nodeId } : {}),
           ...(focus?.quote ? { quote: focus.quote } : {}),
         });
-        setChat((all) => [
-          ...all,
-          { role: "assistant", text: res.output.text, sources: res.output.sources, model: res.model },
-        ]);
+        settle(replyId, { text: res.output.text, sources: res.output.sources, model: res.model });
         announce("Answer ready.");
       } catch (err) {
-        setChat((all) => [...all, { role: "assistant", text: message(err), error: true }]);
+        settle(replyId, { text: message(err), status: "error" });
         announce(message(err));
       } finally {
         setAsking(false);
       }
     },
-    [chat, askFocus, documentId, level, announce],
+    [chat, askFocus, documentId, level, announce, nextId, settle],
   );
 
   const sendToWorkspace = useCallback(
@@ -544,7 +563,6 @@ export function StudyProvider({
       setEditingId,
       level,
       setLevel,
-      explanations,
       explain,
       chat,
       askFocus,
@@ -597,7 +615,6 @@ export function StudyProvider({
       editingId,
       level,
       setLevel,
-      explanations,
       explain,
       chat,
       askFocus,

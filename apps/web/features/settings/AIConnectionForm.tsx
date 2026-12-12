@@ -106,8 +106,7 @@ export function AIConnectionForm() {
           <p className="status-line">
             <KeyRound size={20} aria-hidden="true" />
             <span>
-              <strong>Not connected.</strong> Reading, highlights, notes, practice cards and the
-              calculator all work without a model.
+              <strong>Not connected</strong>
             </span>
           </p>
         )}
@@ -118,7 +117,7 @@ export function AIConnectionForm() {
           <label htmlFor={ids.token} className="field-label">
             Admin token
           </label>
-          <p className="hint">This server asks for its admin token before the AI connection can change.</p>
+          <p className="hint">Needed to change the AI connection on this server.</p>
           <div className="inline-field">
             <input
               id={ids.token}
@@ -142,8 +141,7 @@ export function AIConnectionForm() {
               Anthropic API key
             </label>
             <p className="hint" id={`${ids.key}-hint`}>
-              Create one in the Anthropic Console under API keys. It starts with{" "}
-              <code>sk-ant-</code>.
+              From the Anthropic Console, under API keys. Starts with <code>sk-ant-</code>.
             </p>
             <input
               id={ids.key}
@@ -193,8 +191,7 @@ export function AIConnectionForm() {
         </form>
       ) : (
         <p className="notice">
-          Only the person running AccessLayer can change the AI connection: on the computer it runs
-          on{state.needs_admin_token ? ", or with the admin token above" : ""}.
+          Only the person running AccessLayer can change this{state.needs_admin_token ? " (with the admin token above)" : ""}.
         </p>
       )}
 
@@ -203,17 +200,11 @@ export function AIConnectionForm() {
       </p>
 
       <section className="card prose" aria-labelledby="privacy-heading">
-        <h2 id="privacy-heading">What is sent, and where the key is kept</h2>
+        <h2 id="privacy-heading">Privacy</h2>
         <ul>
-          <li>
-            Nothing goes to Anthropic in the background. Text is sent only when someone asks for
-            it: Explain, Ask, Write questions, or figure descriptions they turned on for an upload.
-          </li>
-          <li>
-            The key is stored on this server, in its data folder, readable only by the account
-            running AccessLayer. Pages never receive it back; they see its last four characters.
-          </li>
-          <li>Anthropic bills the key’s owner for what is used.</li>
+          <li>Text is sent to Anthropic only when someone uses an AI feature.</li>
+          <li>The key stays on this server. Pages only see its last four characters.</li>
+          <li>Anthropic bills the key’s owner. The account needs credit for AI to work.</li>
         </ul>
       </section>
     </div>

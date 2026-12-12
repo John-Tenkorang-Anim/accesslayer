@@ -1,10 +1,11 @@
 import {
-  Accessibility,
   ArrowRight,
-  Brain,
-  FlaskConical,
+  Ear,
+  NotebookPen,
   ScanSearch,
   SlidersHorizontal,
+  Sparkles,
+  Speech,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -13,48 +14,50 @@ import { ExampleButton } from "@/features/workspace/ExampleButton";
 
 const REPOSITORY = "https://github.com/John-Tenkorang-Anim/accesslayer";
 
-const PILLARS = [
+/** What a person can do with a document once it is uploaded. */
+const USES = [
   {
-    id: "document-intelligence",
-    Icon: Brain,
-    title: "Document intelligence",
-    text: "Reading order, headings, lists, footnotes and references are recovered from the page layout and stored as a typed Semantic IR.",
+    id: "screen-reader",
+    Icon: Speech,
+    title: "Read it with a screen reader",
+    text: "Headings in order, real tables, and equations as math your screen reader can speak.",
   },
   {
-    id: "visual-understanding",
-    Icon: ScanSearch,
-    title: "Visual understanding",
-    text: "Each figure is kept as vector SVG or the original image, together with its caption, the words printed in it, the sentences that mention it and its page.",
+    id: "listen",
+    Icon: Ear,
+    title: "Listen to it",
+    text: "Read aloud from wherever you are, at the speed you choose.",
   },
   {
-    id: "personalized-reading",
+    id: "comfortable",
     Icon: SlidersHorizontal,
-    title: "Personalized reading",
-    text: "Text size, spacing, font, colors, line length, tables as lists, equations in words and read aloud. Your choices are saved for every document.",
+    title: "Make it comfortable",
+    text: "Larger text, more spacing, a different font, dark or high-contrast colors.",
   },
   {
-    id: "accessibility-infrastructure",
-    Icon: Accessibility,
-    title: "Accessibility infrastructure",
-    text: "Output is semantic HTML and MathML that screen readers can navigate. Everything works from the keyboard, and each part links to its place in the original.",
+    id: "figures",
+    Icon: ScanSearch,
+    title: "Understand the figures",
+    text: "Each figure with its caption, the words printed in it and where the text mentions it. Search every figure you have.",
   },
   {
-    id: "open-research",
-    Icon: FlaskConical,
-    title: "Open-source research",
-    text: "AccessBench scores reading order, structure, tables and equations against annotated documents.",
+    id: "study",
+    Icon: NotebookPen,
+    title: "Study it",
+    text: "Highlight, take notes, make practice cards, and export your notes to Word or PDF.",
+  },
+  {
+    id: "ai",
+    Icon: Sparkles,
+    title: "Ask AI, if you want",
+    text: "Explain a passage at your level, ask questions, or find a figure by describing it. Off until you connect a model.",
   },
 ];
 
-const STAGES = [
-  ["Reading the document", "Text, fonts and drawings are read from the file itself."],
-  ["Detecting layout", "Columns, figures, tables and display equations are found on each page."],
-  ["Recovering reading order", "Blocks are put in the order a person reads them, across columns."],
-  ["Identifying structure", "Headings, paragraphs, lists, captions, footnotes and references."],
-  ["Understanding figures", "Each figure is exported as itself, with its caption and labels."],
-  ["Reconstructing tables", "Rows, columns and header cells, values exactly as printed."],
-  ["Processing equations", "Math is rebuilt from where its symbols sit, as MathML and LaTeX."],
-  ["Validating", "The result is checked against the Semantic IR schema before anyone reads it."],
+const STEPS = [
+  ["Upload", "A PDF, EPUB, MOBI, FB2, XPS or text file."],
+  ["AccessLayer rebuilds it", "Reading order, headings, tables, equations and figures, recovered from the page layout."],
+  ["Read your way", "Every part links back to its place in the original."],
 ];
 
 export default function LandingPage() {
@@ -66,7 +69,7 @@ export default function LandingPage() {
           <nav aria-label="Site" className="landing-nav">
             <ul role="list">
               <li>
-                <a href="#product">Product</a>
+                <a href="#product">What you can do</a>
               </li>
               <li>
                 <a href="#how">How it works</a>
@@ -91,13 +94,10 @@ export default function LandingPage() {
       <main id="main" tabIndex={-1}>
         <section className="hero landing-inner" aria-labelledby="hero-title">
           <div className="hero-copy">
-            <p className="eyebrow">Open source</p>
-            <h1 id="hero-title">Accessible versions of your documents.</h1>
+            <h1 id="hero-title">Read any document your way.</h1>
             <p className="lead">
-              AccessLayer rebuilds a paper, a book, a homework sheet or a résumé as structured
-              text: headings in order, real tables, equations as MathML, code you can edit and
-              run, and figures with their captions and the words printed in them. Read it with a
-              screen reader, at any size, or aloud.
+              AccessLayer turns PDFs and e-books into clean, structured text. Read it with a
+              screen reader, enlarge it, listen to it, search it and take notes on it.
             </p>
             <div className="hero-actions">
               <Link href="/workspace#upload" className="button">
@@ -106,19 +106,15 @@ export default function LandingPage() {
               </Link>
               <ExampleButton />
             </div>
-            <p className="hint">
-              PDF, EPUB, MOBI, FB2, XPS and plain text. Nothing is sent to an AI service unless
-              you turn that on.
-            </p>
+            <p className="hint">For papers, textbooks, homework sheets and other documents that are hard to read as a PDF.</p>
           </div>
           <HeroVisual />
         </section>
 
         <section id="product" className="landing-section landing-inner" aria-labelledby="product-title">
-          <p className="eyebrow">Product</p>
-          <h2 id="product-title">What AccessLayer does</h2>
+          <h2 id="product-title">What you can do with it</h2>
           <ul className="pillars" role="list">
-            {PILLARS.map(({ id, Icon, title, text }) => (
+            {USES.map(({ id, Icon, title, text }) => (
               <li key={id} className="pillar">
                 <span className="pillar-icon" aria-hidden="true">
                   <Icon size={20} />
@@ -132,14 +128,9 @@ export default function LandingPage() {
 
         <section id="how" className="landing-section landing-band" aria-labelledby="how-title">
           <div className="landing-inner">
-            <p className="eyebrow">How it works</p>
-            <h2 id="how-title">How a document is processed</h2>
-            <p className="section-lead">
-              Each document is converted once into a Semantic IR, then rendered for whoever reads
-              it. These are the stages shown while a document is processing.
-            </p>
+            <h2 id="how-title">How it works</h2>
             <ol className="stages-grid" role="list">
-              {STAGES.map(([title, text], i) => (
+              {STEPS.map(([title, text], i) => (
                 <li key={title}>
                   <span className="stage-number" aria-hidden="true">
                     {i + 1}
@@ -155,14 +146,10 @@ export default function LandingPage() {
         <section id="research" className="landing-section landing-inner" aria-labelledby="research-title">
           <div className="split">
             <div>
-              <p className="eyebrow">Research</p>
               <h2 id="research-title">Evaluation with AccessBench</h2>
               <p>
                 AccessBench is an open evaluation suite. It scores the pipeline against annotated
                 documents, so a change that helps one paper and hurts another is caught.
-              </p>
-              <p className="hint">
-                Automated scores never replace testing with people who use assistive technology.
               </p>
             </div>
             <ul className="checklist" role="list">
@@ -179,7 +166,6 @@ export default function LandingPage() {
         <section id="developers" className="landing-section landing-band" aria-labelledby="developers-title">
           <div className="landing-inner split">
             <div>
-              <p className="eyebrow">Developers</p>
               <h2 id="developers-title">For developers</h2>
               <p>
                 Every node records its type, reading order, page and bounding box, how it was
@@ -235,10 +221,7 @@ export default function LandingPage() {
       <footer className="landing-footer">
         <div className="landing-inner landing-bar">
           <Brand />
-          <p>
-            An experimental, open-source research project. Descriptions written by AI are
-            labelled, and the original document is one click away.
-          </p>
+          <p>Open source. AI-written text is always labeled.</p>
         </div>
       </footer>
     </div>

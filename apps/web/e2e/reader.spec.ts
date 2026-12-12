@@ -53,11 +53,23 @@ test.beforeEach(async ({ page }) => {
   expect(r.status()).toBe(201);
 });
 
+/**
+ * After an upload: open the document. A fast job can finish before the
+ * "Open the document" link is clicked, and the page then goes to the
+ * document by itself; either way ends on the reader.
+ */
+async function openWhenReady(page: Page) {
+  const link = page.getByRole("link", { name: "Open the document" });
+  const reader = page.getByRole("article");
+  await link.or(reader).first().waitFor({ timeout: 45_000 });
+  if (!(await reader.isVisible())) await link.click();
+}
+
 async function uploadAndOpen(page: Page): Promise<string> {
   await page.goto("/workspace");
   await page.getByLabel("Choose a document").setInputFiles(makeFixturePdf());
   await page.getByRole("button", { name: "Open in AccessLayer" }).click();
-  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
+  await openWhenReady(page);
   await expect(
     page.getByRole("heading", {
       level: 1,
@@ -71,7 +83,7 @@ async function uploadAndOpen(page: Page): Promise<string> {
 test("landing page and workspace are accessible and the skip link works", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Accessible versions of your documents." }),
+    page.getByRole("heading", { level: 1, name: "Read any document your way." }),
   ).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -147,14 +159,19 @@ test("upload, read, navigate, give feedback and delete", async ({ page }) => {
 
 test("reading settings apply immediately, persist, and return focus", async ({ page }) => {
   await uploadAndOpen(page);
-  const opener = page.getByRole("button", { name: "Reading settings" });
+  const opener = page.getByRole("button", { name: "Settings", exact: true });
   await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Reading settings" });
+  const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(dialog).toBeVisible();
   await expectNoAxeViolations(page);
 
+  // Each setting's options show only once it is chosen from the list.
+  await expect(dialog.getByLabel("High contrast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: /^Text size/ }).click();
   await dialog.getByLabel("Largest").check();
+  await dialog.getByRole("button", { name: /^Colors/ }).click();
   await dialog.getByLabel("High contrast").check();
+  await dialog.getByRole("button", { name: /^Show tables as/ }).click();
   await dialog.getByLabel("A list, one row at a time").check();
   await expect(page.locator("html")).toHaveAttribute("data-text-size", "200");
 
@@ -237,7 +254,7 @@ test("highlight, note, remove a highlight, and write a note on a section", async
   // A note about a section, with nothing highlighted.
   await page.getByRole("tab", { name: "Notes" }).click();
   await panel.getByRole("textbox", { name: "New note" }).fill("Reread the method before the exam.");
-  await panel.getByRole("button", { name: "Save note" }).click();
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
   await expect(panel.getByText("Reread the method before the exam.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Delete note" })).toBeVisible();
   await expectNoAxeViolations(page);
@@ -309,19 +326,21 @@ test("citations open their reference and can be hidden", async ({ page }) => {
   await expect(list.getByRole("link", { name: "Back to where it’s cited" })).toBeVisible();
 
   // Reading without citation marks.
-  await page.getByRole("button", { name: "Reading settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: /^Citation marks in the text/ }).click();
   await page
     .getByRole("group", { name: "Citation marks in the text" })
     .getByRole("radio", { name: "Hide" })
     .check();
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
   await expect(page.getByRole("button", { name: "Reference 1" })).toBeHidden();
 });
 
 test("the owner can connect an AI model in Settings", async ({ page }) => {
-  await page.goto("/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "AI model" })).toBeVisible();
-  await expect(page.getByText("Not connected.", { exact: false })).toBeVisible();
+  await page.goto("/settings?show=ai");
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "AI model" })).toBeVisible();
+  await expect(page.getByText("Not connected", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Anthropic API key")).toHaveAttribute("type", "password");
   await expect(page.getByRole("radio", { name: /Claude Opus 5\.5/ })).toBeChecked();
   await expectNoAxeViolations(page);
@@ -331,7 +350,7 @@ test("the owner can connect an AI model in Settings", async ({ page }) => {
   await expect(page.getByLabel("Anthropic API key")).toBeFocused();
 });
 
-test("a figure explains itself in the Insights panel and opens in the Visual Explorer", async ({ page }) => {
+test("a figure explains itself in the AI tab and opens in the Visual Explorer", async ({ page }) => {
   await uploadAndOpen(page);
   const figure = page.getByRole("figure", { name: /Training loss falls/ });
 
@@ -340,7 +359,9 @@ test("a figure explains itself in the Insights panel and opens in the Visual Exp
   await describe.click();
   await expect(describe).toHaveAttribute("aria-pressed", "true");
   const panel = page.getByRole("complementary", { name: "Study panel" });
-  await expect(panel.getByRole("heading", { name: /Figure understanding/ })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: /Figure 1/ })).toBeVisible();
+  // The rest of the text steps back while the panel is about this figure.
+  await expect(page.locator(".reader")).toHaveAttribute("data-focus", "true");
   // Nothing is said about what is missing (no description yet): only what is there.
   await expect(panel.getByText(/No description has been written/)).toHaveCount(0);
   await expect(panel.getByRole("link", { name: /Page \d+ of the original/ })).toBeVisible();
@@ -361,9 +382,11 @@ test("a figure explains itself in the Insights panel and opens in the Visual Exp
 test("search finds words in the document and the view can show the original", async ({ page }) => {
   await uploadAndOpen(page);
   const search = page.getByRole("searchbox", { name: "Search in this document" });
+  // Results appear as you type, like a browser's find bar; Enter moves to the next.
   await search.fill("table");
-  await search.press("Enter");
-  await expect(page.locator(".doc-search-status")).toHaveText(/^1 of \d+$/);
+  await expect(page.locator(".doc-search-status")).toHaveText(/^\d+ of \d+$/);
+  await page.getByRole("button", { name: "Next result" }).click();
+  await expect(page.locator(".doc-search-status")).toHaveText(/^\d+ of \d+$/);
 
   await page.getByRole("radio", { name: "Side by side" }).check();
   await expect(page.locator('iframe[title="Original PDF"]')).toBeAttached();
@@ -375,7 +398,7 @@ test("search finds words in the document and the view can show the original", as
 test("the example document opens from the workspace", async ({ page }) => {
   await page.goto("/workspace");
   await page.getByRole("button", { name: "Open the example" }).click();
-  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
+  await openWhenReady(page);
   await expect(
     page.getByRole("heading", { level: 1, name: "Accessible Reading of Scientific Papers" }),
   ).toBeVisible();
@@ -401,7 +424,7 @@ test("a code listing can be edited, compared and restored to the document's code
   await page.goto("/workspace");
   await page.getByLabel("Choose a document").setInputFiles(file);
   await page.getByRole("button", { name: "Open in AccessLayer" }).click();
-  await page.getByRole("link", { name: "Open the document" }).click({ timeout: 45_000 });
+  await openWhenReady(page);
   await expect(page.getByRole("heading", { level: 1, name: /Homework 3/ })).toBeVisible();
 
   // Code is text in an editor, not a picture; printed output is kept apart.

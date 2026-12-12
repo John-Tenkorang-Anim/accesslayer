@@ -232,10 +232,14 @@ dialog.settings {
   background: var(--surface);
   color: var(--text);
   padding: 0;
-  width: min(38rem, calc(100vw - 2rem));
+  width: min(52rem, calc(100vw - 2rem));
+  height: min(40rem, calc(100vh - 2rem));
   max-height: calc(100vh - 2rem);
+  overflow: hidden;
   box-shadow: var(--shadow-lg);
 }
+dialog.settings[open] { display: flex; flex-direction: column; }
+dialog.settings .settings-panel { flex: 1; min-height: 0; }
 dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(4px); }
 .settings-header {
   position: sticky;
@@ -250,19 +254,76 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(
   border-bottom: 1px solid var(--border);
 }
 .settings-header h2 { margin: 0; font-size: 1.1rem; }
-.settings-body { padding: 1rem 1.25rem 1.25rem; }
 
-/* Preference groups (dialog and page) */
-.preferences { display: flex; flex-direction: column; gap: 0.5rem; }
-.pref-group { border-top: 1px solid var(--border); padding-top: 1rem; }
-.pref-group:first-of-type { border-top: 0; }
-.pref-group-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.75rem; }
-.pref legend { font-size: 0.92rem; }
-.pref .hint { margin: -0.2rem 0 0.4rem; }
+/* Settings: the list of settings on one side, the chosen one's options on the other. */
+.settings-panel {
+  display: grid;
+  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
+  min-height: 28rem;
+}
+.settings-card { padding: 0; overflow: hidden; }
+.settings-nav {
+  overflow-y: auto;
+  padding: 0.75rem 0.5rem 1rem;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.settings-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.settings-nav-title {
+  margin: 0 0 0.2rem;
+  padding: 0 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem 0.3rem 0.6rem;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 450;
+  text-align: left;
+}
+.settings-nav-item:hover { background: var(--fill); }
+.settings-nav-item[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
+.settings-nav-item[aria-current="true"] .settings-nav-value { color: inherit; opacity: 0.85; }
+.settings-nav-label { flex: 1; min-width: 0; }
+.settings-nav-value { color: var(--muted); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.settings-nav-chevron { flex: none; opacity: 0.5; }
+.settings-nav-foot { margin-top: auto; padding: 0.5rem 0.6rem 0; }
+.settings-nav-foot .hint { margin: 0.25rem 0 0; }
+.settings-detail { overflow-y: auto; padding: 1.25rem 1.5rem 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.settings-detail-title { font-size: 1.05rem; font-weight: 650; margin: 0 0 0.5rem; padding: 0; }
+.settings-options { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.settings-options .hint { margin: 0; }
+.settings-back { display: none; }
+@media (max-width: 40rem) {
+  .settings-panel { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { border-right: 0; }
+  .settings-panel[data-view="list"] .settings-detail { display: none; }
+  .settings-panel[data-view="detail"] .settings-nav { display: none; }
+  .settings-back {
+    display: inline-flex; align-items: center; gap: 0.35rem; align-self: flex-start;
+    min-height: 2.25rem; padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius);
+    background: none; color: var(--link); font-size: 0.9rem;
+  }
+}
 .pref-options { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.preferences .choice { padding: 0; position: relative; }
-.preferences .choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.preferences .choice label {
+.settings-options .choice { padding: 0; position: relative; }
+.settings-options .choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.settings-options .choice label {
   display: inline-flex;
   align-items: center;
   min-height: 2.5rem;
@@ -274,14 +335,13 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(
   font-weight: 450;
   cursor: pointer;
 }
-.preferences .choice input:checked + label {
+.settings-options .choice input:checked + label {
   background: var(--accent);
   color: var(--accent-text);
   font-weight: 600;
 }
-.preferences .choice input:checked + label::before { content: "✓ "; white-space: pre; }
-:root[data-theme="contrast"] .preferences .choice label { border: 1px solid #fff; }
-.preferences .choice input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+:root[data-theme="contrast"] .settings-options .choice label { border: 1px solid #fff; }
+.settings-options .choice input:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
 .preview-text {
   background: var(--surface-2);
   border: 0;
@@ -289,10 +349,10 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(
   border-radius: var(--radius);
   font-family: var(--font-body);
   line-height: var(--leading);
-  margin: 0 0 0.5rem;
+  margin: 0.5rem 0 0;
 }
 
-/* Settings */
+/* AI model form */
 .settings-page .card h2 { font-size: 1.1rem; margin: 0; }
 .status-line { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0; }
 .status-line .hint { display: inline; }
@@ -304,3 +364,8 @@ dialog.settings::backdrop { background: rgb(0 0 0 / 0.3); backdrop-filter: blur(
 .choice-list { display: flex; flex-direction: column; gap: 0.15rem; }
 .choice-list .choice { align-items: center; font-weight: 400; }
 .note-about select, .ai-questions-row select { width: auto; }
+
+/* Focus: one thing on screen (a figure being explored). The sidebar steps away. */
+.app[data-layout="focus"] { grid-template-columns: minmax(0, 1fr); }
+.app[data-layout="focus"] .sidebar { display: none; }
+.settings-nav-item { transition: none; }

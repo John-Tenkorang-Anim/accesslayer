@@ -92,10 +92,10 @@ function Practice() {
         </p>
         <p className="hint">
           {cards.length === 0
-            ? "Make a card from anything you read: select words and choose Card, or write one below."
+            ? "Select text and choose Card, or write one below."
             : due.length === 0
               ? `All caught up. ${nextDue(cards, now)}`
-              : "A few minutes of recall now helps you remember this paper later."}
+              : ""}
         </p>
         {due.length > 0 && (
           <button type="button" className="button" onClick={() => setReviewing(true)}>
@@ -139,8 +139,7 @@ function Review({ cardIds, onDone }: { cardIds: string[]; onDone: () => void }) 
           <Check size={18} aria-hidden="true" /> Done for now
         </p>
         <p>
-          You remembered {remembered} of {total}. Cards you knew come back later; the others
-          come back sooner.
+          You remembered {remembered} of {total}.
         </p>
         <button type="button" className="button button-secondary" onClick={onDone}>
           Back to practice
@@ -210,8 +209,7 @@ function AiQuestions() {
   if (!aiAvailable) {
     return (
       <p className="hint">
-        With a model connected in <a href="/settings">Settings</a>, AI can write questions from
-        the text for you.
+        Connect a model in <a href="/settings?show=ai">Settings</a> to have AI write questions.
       </p>
     );
   }
@@ -248,7 +246,7 @@ function AiQuestions() {
   return (
     <div className="ai-questions">
       <label htmlFor={id} className="field-label">
-        <Sparkles size={14} aria-hidden="true" /> Questions from the text
+        <Sparkles size={14} aria-hidden="true" /> Questions by AI
       </label>
       <div className="ai-questions-row">
         <select id={id} value={about} onChange={(e) => setAbout(e.target.value)}>
@@ -264,7 +262,6 @@ function AiQuestions() {
         </button>
       </div>
       {error && <p className="error-text">{error}</p>}
-      <p className="hint">Each answer comes from a passage you can jump to. AI can make mistakes.</p>
     </div>
   );
 }
@@ -329,7 +326,7 @@ function CardForm() {
         onChange={(e) => setAnswer(e.target.value)}
       />
       <div className="row-between">
-        <span className="hint">{nodeId ? "Linked to the passage it came from." : ""}</span>
+        <span className="hint">{nodeId ? "Linked to the passage." : ""}</span>
         <button type="submit" className="button button-small" aria-disabled={!question.trim() || !answer.trim()}>
           Add card
         </button>
@@ -508,9 +505,8 @@ function CalculatorTool() {
         ))}
       </div>
       <p className="hint">
-        Each line is worked out as you type. Name a value (<code>share = 0.8</code>) to use it
-        below; <code>ans</code> is the line above; <code>log</code> is the natural log. Start a
-        line with # for a note.
+        Name a value (<code>share = 0.8</code>) to reuse it. <code>ans</code> is the line
+        above. Lines starting with # are notes.
       </p>
       {!workspace && (
         <button type="button" className="button button-secondary" onClick={() => setWorkspace(EXAMPLE)}>

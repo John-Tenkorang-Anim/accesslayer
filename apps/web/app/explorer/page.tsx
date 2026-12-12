@@ -1,4 +1,3 @@
-import { ScanSearch } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -6,7 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { blockLabel, captionBody } from "@/features/reader/labels";
 import { unstable_rethrow } from "next/navigation";
 
-import { ApiError, type DocumentSummary, figureUrl } from "@/lib/api";
+import { type FigureGroup, FigureSearch } from "@/features/visual-explorer/FigureSearch";
+import { ApiError, type DocumentSummary } from "@/lib/api";
 import type { FigureNode, SemanticDocument } from "@/lib/ir";
 import { server } from "@/lib/serverApi";
 
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Visual explorer" };
 const MAX_DOCUMENTS = 12;
 
 /**
- * Every figure from your documents, to open in the Visual Explorer.
+ * Every figure from your documents, searchable, to open in the Visual Explorer.
  */
 export default async function ExplorerIndex() {
   let documents: DocumentSummary[] = [];
@@ -37,20 +37,29 @@ export default async function ExplorerIndex() {
     }))
     .filter((g) => g.figures.length > 0);
 
+  const config = await server.config().catch(() => null);
+  const figureGroups: FigureGroup[] = groups.map(({ ir, figures }) => ({
+    documentId: ir.document_id,
+    title: ir.title,
+    figures: figures.map((f) => {
+      const caption = captionBody(f.caption);
+      return {
+        id: f.id,
+        label: blockLabel(f),
+        caption,
+        text: [blockLabel(f), caption, f.title, f.labels.join(" "), f.description?.text]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase(),
+      };
+    }),
+  }));
+
   return (
     <AppShell current="explorer">
       <main id="main" className="page-main" tabIndex={-1}>
         <header className="page-header">
-          <p className="eyebrow">Visual explorer</p>
           <h1>Figures</h1>
-          <p className="lead-small">
-            Open any figure to see it large, with its caption, the words printed in it, where the
-            text mentions it, and where on the page it came from.
-          </p>
-          <p className="hint">
-            Uploading a picture on its own (PNG or JPEG) is not available yet; figures come from
-            your documents.
-          </p>
         </header>
 
         {apiError && (
@@ -63,37 +72,12 @@ export default async function ExplorerIndex() {
           <div className="card empty-state">
             <p className="empty-title">No figures yet</p>
             <p>
-              Figures appear here once a document with figures is ready.{" "}
-              <Link href="/workspace#upload">Upload a document</Link>.
+              Figures from your documents appear here. <Link href="/workspace#upload">Upload a document</Link>.
             </p>
           </div>
         )}
 
-        {groups.map(({ ir, figures }) => (
-          <section key={ir.document_id} className="explorer-group" aria-labelledby={`g-${ir.document_id}`}>
-            <h2 id={`g-${ir.document_id}`}>{ir.title}</h2>
-            <ul className="figure-grid" role="list">
-              {figures.map((f) => {
-                const label = blockLabel(f);
-                const caption = captionBody(f.caption);
-                return (
-                  <li key={f.id}>
-                    <Link href={`/documents/${ir.document_id}/figures/${f.id}`} className="figure-tile">
-                      <span className="figure-tile-image">
-                        <img src={figureUrl(ir.document_id, f.id)} alt="" loading="lazy" />
-                      </span>
-                      <span className="figure-tile-text">
-                        <span className="figure-label">{label}</span>
-                        {caption && <span className="figure-tile-caption">{caption}</span>}
-                      </span>
-                      <ScanSearch size={16} aria-hidden="true" className="figure-tile-icon" />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+        {groups.length > 0 && <FigureSearch groups={figureGroups} aiAvailable={config?.ai_available ?? false} />}
       </main>
     </AppShell>
   );

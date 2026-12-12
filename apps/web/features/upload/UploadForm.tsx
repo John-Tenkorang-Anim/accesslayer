@@ -109,8 +109,7 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
           onChange={(e) => choose(e.target.files?.[0] ?? null)}
         />
         <p id="file-hint" className="hint">
-          PDF, EPUB, MOBI, FB2, XPS or plain text, up to {maxMb} MB. You can also drop a file
-          here.
+          PDF, EPUB, MOBI, FB2, XPS or text, up to {maxMb} MB.
         </p>
         {file && (
           <p className="selected-file">
@@ -131,9 +130,7 @@ export function UploadForm({ config }: { config: ServerConfig | null }) {
           <div>
             <label htmlFor="use-ai">Describe figures and equations with AI</label>
             <p id="use-ai-hint" className="hint">
-              Figure and equation images, with nearby text, are sent to {config.ai_provider}.
-              Descriptions are labeled as AI-written and can contain mistakes. Off unless you
-              turn it on.
+              Figure and equation images are sent to {config.ai_provider}.
             </p>
           </div>
         </div>

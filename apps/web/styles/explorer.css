@@ -35,3 +35,14 @@
 .figure-tile-text { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem 0.9rem; font-size: 0.85rem; }
 .figure-tile-caption { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .figure-tile-icon { position: absolute; top: 0.6rem; right: 0.6rem; color: var(--link); background: var(--surface); border-radius: 6px; padding: 2px; }
+
+/* Figure search */
+.figure-search { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.25rem; }
+.figure-search-field { position: relative; flex: 1 1 20rem; display: flex; align-items: center; }
+.figure-search-field input { width: 100%; min-height: 2.75rem; padding-left: 2.5rem; font-size: 1rem; border-radius: 999px; }
+.figure-search-icon { position: absolute; left: 0.9rem; color: var(--muted); pointer-events: none; }
+.figure-search-count { min-height: 1.4em; margin: 0 0 1rem; }
+.ai-matches { margin-bottom: 2.5rem; padding: 1rem 1.1rem 1.1rem; border-radius: var(--radius-lg); background: var(--accent-tint); }
+.ai-matches h2 { font-size: 1.05rem; margin: 0 0 0.85rem; }
+.ai-matches .ai-note { margin: 0.75rem 0 0; }
+.figure-tile-why { color: var(--text); font-size: 0.85rem; line-height: 1.45; }

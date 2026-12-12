@@ -76,7 +76,7 @@ export function FigureBlock({ node, documentId }: { node: FigureNode; documentId
             {node.labels.length > 0 && (
               <details className="inline-details">
                 <summary>Words in the figure</summary>
-                {node.labels_from === "ocr" && <p className="hint">Read by text recognition; may contain misreadings.</p>}
+                {node.labels_from === "ocr" && <p className="hint">Read by text recognition.</p>}
                 <p className="figure-words">{node.labels.join(" · ")}</p>
               </details>
             )}

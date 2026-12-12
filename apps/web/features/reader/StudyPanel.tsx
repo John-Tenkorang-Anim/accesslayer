@@ -1,27 +1,38 @@
 "use client";
 
 /**
- * The context panel: Insights, Notes, Chat and Workspace.
+ * The study panel: AI, Notes and Workspace.
  *
- * On wide screens it sits beside the text (and can be hidden); on smaller
- * screens it slides over the page as a sheet, opened from the dock at the
- * bottom of the screen. Tabs follow the WAI-ARIA tabs pattern (arrow keys
- * move between tabs).
+ * AI holds everything the model does in one conversation: the details of a
+ * chosen figure, table or equation, "Explain simply", summaries and
+ * questions. On wide screens the panel sits beside the text (and can be
+ * hidden); on smaller screens it slides over the page as a sheet, opened
+ * from the dock. Tabs follow the WAI-ARIA tabs pattern.
  */
 
-import { Calculator, Lightbulb, MessageSquare, NotebookPen, PanelRightClose } from "lucide-react";
+import {
+  ArrowUp,
+  Calculator,
+  Download,
+  Layers,
+  NotebookPen,
+  Pencil,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { READING_LEVELS, type HighlightColor } from "@/lib/api";
+import { type Annotation, type HighlightColor, READING_LEVELS } from "@/lib/api";
+import { type NoteSection, exportPdf, exportWord } from "@/lib/notesExport";
 
 import { BlockInsight } from "./Insights";
 import { type PanelTab, useStudy } from "./StudyContext";
 import { Workspace } from "./Workspace";
 
 const TABS: { key: PanelTab; label: string }[] = [
-  { key: "insights", label: "Insights" },
+  { key: "ai", label: "AI" },
   { key: "notes", label: "Notes" },
-  { key: "chat", label: "Chat" },
   { key: "workspace", label: "Workspace" },
 ];
 
@@ -38,7 +49,7 @@ export function StudyDock() {
             aria-pressed={active}
             onClick={() => (active ? closePanel() : openPanel(t.key))}
           >
-            <TabIcon tab={t.key} />
+            <TabIcon tab={t.key} size={20} />
             <span>
               {t.label}
               {t.key === "notes" && annotations.length > 0 && (
@@ -68,9 +79,8 @@ export function StudyPanel() {
     return () => document.removeEventListener("keydown", onKey);
   }, [panelOpen, closePanel]);
 
-  // Bring the panel into view and focus the active tab when it opens, unless
-  // what opened it already put focus inside (a new note, a practice card).
-  // Those run first, so taking focus here would pull it off the field.
+  // Focus the active tab when the panel opens, unless what opened it already
+  // put focus inside (a new note, a practice card).
   useEffect(() => {
     if (!panelOpen || panelRef.current?.contains(document.activeElement)) return;
     tabRefs.current[tab]?.focus({ preventScroll: true });
@@ -107,18 +117,13 @@ export function StudyPanel() {
                 onClick={() => openPanel(t.key)}
                 onKeyDown={(e) => onTabKey(e, i)}
               >
+                <TabIcon tab={t.key} size={15} />
                 {t.label}
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close study panel"
-            title="Hide panel"
-            onClick={closePanel}
-          >
-            <PanelRightClose size={18} aria-hidden="true" />
+          <button type="button" className="icon-button" aria-label="Close study panel" title="Close" onClick={closePanel}>
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <div
@@ -126,9 +131,9 @@ export function StudyPanel() {
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-${tab}`}
           className="panel-body"
+          data-tab={tab}
         >
-          {tab === "insights" && <InsightsTab />}
-          {tab === "chat" && <AskTab />}
+          {tab === "ai" && <AiTab />}
           {tab === "notes" && <NotesTab />}
           {tab === "workspace" && <Workspace />}
         </div>
@@ -137,168 +142,47 @@ export function StudyPanel() {
   );
 }
 
-// --- Insights ------------------------------------------------------------------------
+// --- AI ------------------------------------------------------------------------------
 
-export function LevelPicker() {
-  const { level, setLevel } = useStudy();
-  const name = useId();
+function AiTab() {
+  const { aiAvailable } = useStudy();
   return (
-    <fieldset className="level-picker">
-      <legend>Explain it for</legend>
-      <div className="segmented segmented-radio">
-        {READING_LEVELS.map((l) => (
-          <label key={l.value} title={l.hint}>
-            <input
-              type="radio"
-              name={name}
-              value={l.value}
-              checked={level === l.value}
-              onChange={() => setLevel(l.value)}
-            />
-            <span>{l.label}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <div className="ai-tab">
+      <BlockInsight />
+      {aiAvailable ? <Conversation /> : <AiOff />}
+    </div>
   );
 }
 
 function AiOff() {
   return (
     <div className="empty-state">
-      <p className="empty-title">No AI model is connected</p>
+      <p className="empty-title">No AI model connected</p>
       <p>
-        Highlights, notes, practice cards and the calculator all work without one. To turn on
-        explanations and questions, connect a model in <a href="/settings">Settings</a>.
+        Connect one in <a href="/settings?show=ai">Settings</a>.
       </p>
     </div>
   );
 }
 
-function InsightsTab() {
-  const { aiAvailable, aiProvider, explanations, explain, selectedId, blocks } = useStudy();
-  const counts = Object.values(blocks).reduce<Record<string, number>>((acc, n) => {
-    acc[n.type] = (acc[n.type] ?? 0) + 1;
-    return acc;
-  }, {});
-  return (
-    <div className="stack">
-      <BlockInsight />
-      {!selectedId && (
-        <div className="insight-intro">
-          <p className="empty-title">Understand any part of this document</p>
-          <p className="hint">
-            Choose <strong>Describe figure</strong> under a figure, or <strong>Details</strong>{" "}
-            under an equation or table, to see what it shows, where the text mentions it, and
-            where it came from.
-          </p>
-          {(counts.figure ?? 0) + (counts.table ?? 0) + (counts.equation ?? 0) > 0 && (
-            <p className="hint">
-              This document has {plural(counts.figure ?? 0, "figure")}, {plural(counts.table ?? 0, "table")}{" "}
-              and {plural(counts.equation ?? 0, "equation")}.
-            </p>
-          )}
-        </div>
-      )}
-      {!aiAvailable ? (
-        explanations.length === 0 && <AiOff />
-      ) : (
-        <>
-          <LevelPicker />
-          <button type="button" className="button button-tinted" onClick={() => explain(null)}>
-            Summarize the whole document
-          </button>
-          <p className="hint">
-            Or choose “Explain simply” on any paragraph, or select words and press Explain. The
-            text you choose is sent to {aiProvider ?? "the AI provider"}.
-          </p>
-        </>
-      )}
-      {explanations.length === 0 ? null : (
-        <ol className="result-list">
-          {explanations.map((x) => (
-            <li key={x.key} className="result-card">
-              <p className="result-source">
-                {x.nodeId === null ? (
-                  "Whole document"
-                ) : (
-                  <a href={`#${x.nodeId}`}>“{truncate(x.quote ?? passageText(x.nodeId), 90)}”</a>
-                )}
-                <span className="level-tag">
-                  {READING_LEVELS.find((l) => l.value === x.level)?.label}
-                </span>
-              </p>
-              {x.status === "loading" && <p className="loading">Thinking…</p>}
-              {x.status === "error" && (
-                <p className="error-text">
-                  {x.error}{" "}
-                  <button type="button" className="link-button" onClick={() => explain(x.nodeId, x.quote)}>
-                    Try again
-                  </button>
-                </p>
-              )}
-              {x.result && (
-                <>
-                  {x.result.explanation.split(/\n{2,}/).map((para, i) => (
-                    <p key={i} className="result-text">
-                      {para}
-                    </p>
-                  ))}
-                  {x.result.key_terms.length > 0 && (
-                    <dl className="terms">
-                      {x.result.key_terms.map((t) => (
-                        <div key={t.term}>
-                          <dt>{t.term}</dt>
-                          <dd>{t.meaning}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                  <p className="ai-note">Written by AI ({x.model}). It can make mistakes.</p>
-                </>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
-function passageText(nodeId: string): string {
-  if (typeof document === "undefined") return "";
-  return document.querySelector(`[data-passage="${CSS.escape(nodeId)}"]`)?.textContent ?? "this passage";
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
-}
-
-// --- Chat ------------------------------------------------------------------------------
-
 const SUGGESTIONS = [
-  "What is this about, in one sentence?",
   "What is the main finding?",
   "Which words should I learn first?",
   "How did they find this out?",
 ];
 
-function AskTab() {
-  const { aiAvailable, chat, ask, asking, askFocus, setAskFocus, webSearchAvailable } = useStudy();
+function Conversation() {
+  const { chat, ask, asking, explain, askFocus, setAskFocus, webSearchAvailable, level, setLevel, selectedId } =
+    useStudy();
   const [question, setQuestion] = useState("");
   const [web, setWeb] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLOListElement>(null);
+  const levelId = useId();
 
   useEffect(() => {
     logRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
-  }, [chat.length]);
-
-  if (!aiAvailable) return <AiOff />;
+  }, [chat]);
 
   async function send(text: string) {
     const q = text.trim();
@@ -309,26 +193,52 @@ function AskTab() {
   }
 
   return (
-    <div className="stack ask">
-      <LevelPicker />
-      {chat.length === 0 ? (
+    <div className="conversation">
+      {chat.length === 0 && !selectedId && (
         <div className="suggestions">
-          <p className="hint">Try asking:</p>
+          <button type="button" className="chip chip-ai" onClick={() => explain(null)}>
+            <Sparkles size={14} aria-hidden="true" />
+            Summarize the whole document
+          </button>
           {SUGGESTIONS.map((s) => (
             <button key={s} type="button" className="chip" onClick={() => void send(s)}>
               {s}
             </button>
           ))}
         </div>
-      ) : (
+      )}
+
+      {chat.length > 0 && (
         <ol ref={logRef} className="chat" aria-label="Conversation" aria-live="polite">
-          {chat.map((m, i) => (
-            <li key={i} className={`bubble bubble-${m.role}${m.error ? " bubble-error" : ""}`}>
-              <span className="visually-hidden">{m.role === "user" ? "You: " : "AccessLayer: "}</span>
-              {m.focus && <span className="bubble-focus">About “{truncate(m.focus, 60)}”</span>}
-              {m.text.split(/\n{2,}/).map((p, j) => (
-                <p key={j}>{p}</p>
-              ))}
+          {chat.map((m) => (
+            <li
+              key={m.id}
+              className={`bubble bubble-${m.role}${m.status === "error" ? " bubble-error" : ""}${m.status === "loading" ? " loading" : ""}`}
+            >
+              <span className="visually-hidden">{m.role === "user" ? "You: " : "AI: "}</span>
+              {m.focus &&
+                (m.nodeId ? (
+                  <a className="bubble-focus" href={`#${m.nodeId}`}>
+                    “{truncate(m.focus, 80)}”
+                  </a>
+                ) : (
+                  <span className="bubble-focus">“{truncate(m.focus, 80)}”</span>
+                ))}
+              {m.status === "loading" ? (
+                <p>Thinking…</p>
+              ) : (
+                m.text.split(/\n{2,}/).map((p, j) => <p key={j}>{p}</p>)
+              )}
+              {m.terms && m.terms.length > 0 && (
+                <dl className="terms">
+                  {m.terms.map((t) => (
+                    <div key={t.term}>
+                      <dt>{t.term}</dt>
+                      <dd>{t.meaning}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
               {m.sources && m.sources.length > 0 && (
                 <div className="sources">
                   <p className="sources-title">From the web</p>
@@ -343,16 +253,9 @@ function AskTab() {
                   </ul>
                 </div>
               )}
-              {m.role === "assistant" && !m.error && (
-                <span className="ai-note">Written by AI. It can make mistakes.</span>
-              )}
+              {m.role === "assistant" && !m.status && <span className="ai-note">AI · can make mistakes</span>}
             </li>
           ))}
-          {asking && (
-            <li className="bubble bubble-assistant loading" aria-label="Thinking">
-              Thinking…
-            </li>
-          )}
         </ol>
       )}
 
@@ -366,10 +269,8 @@ function AskTab() {
         {askFocus && (
           <p className="focus-chip">
             <span>
-              About:{" "}
-              {askFocus.quote ? `“${truncate(askFocus.quote, 70)}”` : (
-                <a href={`#${askFocus.nodeId}`}>the paragraph you chose</a>
-              )}
+              About{" "}
+              {askFocus.quote ? `“${truncate(askFocus.quote, 70)}”` : <a href={`#${askFocus.nodeId}`}>the passage you chose</a>}
             </span>
             <button
               type="button"
@@ -377,43 +278,66 @@ function AskTab() {
               aria-label="Ask about the whole document instead"
               onClick={() => setAskFocus(null)}
             >
-              ×
+              <X size={14} aria-hidden="true" />
             </button>
           </p>
         )}
         <label htmlFor="ask-input" className="visually-hidden">
-          Your question
+          Ask about this document
         </label>
-        <textarea
-          id="ask-input"
-          ref={inputRef}
-          rows={2}
-          value={question}
-          placeholder="Ask anything about this document…"
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send(question);
-            }
-          }}
-        />
+        <div className="composer-box">
+          <textarea
+            id="ask-input"
+            ref={inputRef}
+            rows={2}
+            value={question}
+            placeholder="Ask about this document…"
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send(question);
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className="composer-send"
+            aria-label="Send"
+            aria-disabled={asking || !question.trim()}
+          >
+            <ArrowUp size={16} aria-hidden="true" />
+          </button>
+        </div>
         <div className="composer-row">
-          {webSearchAvailable ? (
+          <label htmlFor={levelId} className="composer-level">
+            <span>Level</span>
+            <select id={levelId} value={level} onChange={(e) => setLevel(e.target.value as typeof level)}>
+              {READING_LEVELS.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {webSearchAvailable && (
             <label className="toggle">
               <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />
-              <span>Search the web too</span>
+              <span>Search the web</span>
             </label>
-          ) : (
-            <span />
           )}
-          <button type="submit" className="button" aria-disabled={asking || !question.trim()}>
-            Ask
-          </button>
         </div>
       </form>
     </div>
   );
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
 // --- Notes -------------------------------------------------------------------------------
@@ -464,14 +388,14 @@ function NoteComposer() {
         void save();
       }}
     >
-      <label htmlFor={textId} className="field-label">
+      <label htmlFor={textId} className="visually-hidden">
         New note
       </label>
       <textarea
         id={textId}
-        rows={3}
+        rows={2}
         value={text}
-        placeholder="What stands out? A question to come back to?"
+        placeholder="Add a note…"
         onFocus={() => {
           if (!about) setAbout(sectionInView(sections) ?? "");
         }}
@@ -480,40 +404,32 @@ function NoteComposer() {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save();
         }}
       />
-      <div className="note-composer-row">
-        {sections.length > 0 && (
-          <label htmlFor={aboutId} className="note-about">
-            <span>About</span>
-            <select id={aboutId} value={about} onChange={(e) => setAbout(e.target.value)}>
-              <option value="">The section I’m reading</option>
-              {sections.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.title.length > 60 ? `${sec.title.slice(0, 59)}…` : sec.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button type="submit" className="button button-small" aria-disabled={!text.trim() || saving}>
-          Save note
-        </button>
-      </div>
+      {text.trim() && (
+        <div className="note-composer-row">
+          {sections.length > 0 && (
+            <label htmlFor={aboutId} className="note-about">
+              <span>On</span>
+              <select id={aboutId} value={about} onChange={(e) => setAbout(e.target.value)}>
+                <option value="">The section I’m reading</option>
+                {sections.map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.title.length > 60 ? `${sec.title.slice(0, 59)}…` : sec.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button type="submit" className="button button-small" aria-disabled={saving}>
+            Save
+          </button>
+        </div>
+      )}
     </form>
   );
 }
 
 function NotesTab() {
-  const {
-    annotations,
-    editingId,
-    setEditingId,
-    updateNote,
-    removeAnnotation,
-    recolor,
-    sections,
-    sectionOf,
-    draftCard,
-  } = useStudy();
+  const { annotations, sections, sectionOf } = useStudy();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<NoteFilter>("all");
   const filterName = useId();
@@ -523,6 +439,15 @@ function NotesTab() {
     sectionIndex.has(nodeId) ? nodeId : (sectionOf[nodeId] ?? "");
   const titleOf = (id: string) => sections.find((sec) => sec.id === id)?.title ?? "Before the first section";
 
+  function grouped(items: Annotation[]) {
+    const groups = new Map<string, Annotation[]>();
+    for (const a of items) {
+      const key = sectionFor(a.node_id);
+      groups.set(key, [...(groups.get(key) ?? []), a]);
+    }
+    return [...groups.entries()].sort(([x], [y]) => (sectionIndex.get(x) ?? -1) - (sectionIndex.get(y) ?? -1));
+  }
+
   const q = query.trim().toLowerCase();
   const visible = annotations.filter((a) => {
     const isHighlight = a.end > a.start;
@@ -530,63 +455,24 @@ function NotesTab() {
     if (filter === "notes" && !a.note) return false;
     return !q || `${isHighlight ? a.quote : ""} ${a.note ?? ""}`.toLowerCase().includes(q);
   });
-  const groups = new Map<string, typeof visible>();
-  for (const a of visible) {
-    const key = sectionFor(a.node_id);
-    groups.set(key, [...(groups.get(key) ?? []), a]);
-  }
-  const ordered = [...groups.entries()].sort(
-    ([x], [y]) => (sectionIndex.get(x) ?? -1) - (sectionIndex.get(y) ?? -1),
-  );
 
-  function exportMarkdown() {
-    const parts = ["# My notes", ""];
-    const all = new Map<string, typeof annotations>();
-    for (const a of annotations) {
-      const key = sectionFor(a.node_id);
-      all.set(key, [...(all.get(key) ?? []), a]);
-    }
-    for (const [key, items] of [...all.entries()].sort(
-      ([x], [y]) => (sectionIndex.get(x) ?? -1) - (sectionIndex.get(y) ?? -1),
-    )) {
-      parts.push(`## ${titleOf(key)}`, "");
-      for (const a of items) {
-        if (a.end > a.start) parts.push(`> ${a.quote.replace(/\n/g, " ")}`, "");
-        if (a.note) parts.push(a.note, "");
-      }
-    }
-    const blob = new Blob([parts.join("\n")], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const link = Object.assign(document.createElement("a"), { href: url, download: "notes.md" });
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const highlightCount = annotations.filter((a) => a.end > a.start).length;
-  const noteCount = annotations.filter((a) => a.note).length;
+  const exportSections = (): NoteSection[] =>
+    grouped(annotations).map(([key, items]) => ({
+      title: titleOf(key),
+      items: items.map((a) => ({ quote: a.end > a.start ? a.quote.replace(/\s+/g, " ") : null, note: a.note })),
+    }));
+  const docTitle = () => document.getElementById("document-title")?.textContent?.trim() || "Document";
 
   return (
     <div className="stack notes">
       <NoteComposer />
       {annotations.length === 0 ? (
         <div className="empty-state">
-          <p className="empty-title">Nothing saved yet</p>
-          <p>
-            Select words in the text to highlight them, or write a note above. Click a highlight
-            to change its color or remove it.
-          </p>
+          <p className="empty-title">No notes yet</p>
+          <p>Select text to highlight it or add a note.</p>
         </div>
       ) : (
         <>
-          <div className="row-between">
-            <p className="hint">
-              {plural(highlightCount, "highlight")} and {plural(noteCount, "note")}, saved with this
-              document.
-            </p>
-            <button type="button" className="link-button" onClick={exportMarkdown}>
-              Export
-            </button>
-          </div>
           <div className="notes-tools">
             <label className="visually-hidden" htmlFor={`${filterName}-q`}>
               Search your notes
@@ -594,103 +480,168 @@ function NotesTab() {
             <input
               id={`${filterName}-q`}
               type="search"
-              placeholder="Search your notes"
+              placeholder="Search notes"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <fieldset className="segmented segmented-radio">
-              <legend className="visually-hidden">Show</legend>
-              {FILTERS.map((f) => (
-                <label key={f.value}>
-                  <input
-                    type="radio"
-                    name={filterName}
-                    value={f.value}
-                    checked={filter === f.value}
-                    onChange={() => setFilter(f.value)}
-                  />
-                  <span>{f.label}</span>
-                </label>
-              ))}
-            </fieldset>
+            <NotesExport onWord={() => void exportWord(docTitle(), exportSections())} onPdf={() => exportPdf(docTitle(), exportSections())} />
           </div>
-          {ordered.length === 0 && <p className="hint">Nothing matches.</p>}
-          {ordered.map(([key, items]) => (
+          <fieldset className="segmented segmented-radio">
+            <legend className="visually-hidden">Show</legend>
+            {FILTERS.map((f) => (
+              <label key={f.value}>
+                <input
+                  type="radio"
+                  name={filterName}
+                  value={f.value}
+                  checked={filter === f.value}
+                  onChange={() => setFilter(f.value)}
+                />
+                <span>{f.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          {visible.length === 0 && <p className="hint">Nothing matches.</p>}
+          {grouped(visible).map(([key, items]) => (
             <section key={key || "start"} className="notes-group" aria-label={titleOf(key)}>
-              <h3 className="notes-section">
-                {key ? <a href={`#${key}`}>{titleOf(key)}</a> : titleOf(key)}
-              </h3>
+              <h3 className="notes-section">{key ? <a href={`#${key}`}>{titleOf(key)}</a> : titleOf(key)}</h3>
               <ol className="notes-list">
-                {items.map((a) => {
-                  const isHighlight = a.end > a.start;
-                  return (
-                    <li key={a.id} className={`note-card${isHighlight ? "" : " note-pinned"}`} data-color={a.color}>
-                      {isHighlight && (
-                        <a href={`#${a.node_id}`} className="note-quote">
-                          {truncate(a.quote, 220)}
-                        </a>
-                      )}
-                      {editingId === a.id ? (
-                        <NoteEditor
-                          initial={a.note ?? ""}
-                          onSave={async (text) => {
-                            await updateNote(a.id, text);
-                            setEditingId(null);
-                          }}
-                          onCancel={() => setEditingId(null)}
-                        />
-                      ) : (
-                        a.note && <p className="note-text">{a.note}</p>
-                      )}
-                      <div className="note-actions">
-                        {isHighlight && (
-                          <div className="swatches small" role="group" aria-label="Color">
-                            {COLORS.map((c) => (
-                              <button
-                                key={c}
-                                type="button"
-                                className={`swatch hl-${c}`}
-                                aria-label={`${c}${a.color === c ? " (current)" : ""}`}
-                                aria-pressed={a.color === c}
-                                onClick={() => void recolor(a.id, c)}
-                              />
-                            ))}
-                          </div>
-                        )}
-                        {editingId !== a.id && (
-                          <button type="button" className="link-button" onClick={() => setEditingId(a.id)}>
-                            {a.note ? "Edit note" : "Add note"}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="link-button"
-                          onClick={() =>
-                            draftCard(
-                              isHighlight
-                                ? { answer: a.quote, nodeId: a.node_id }
-                                : { question: a.note ?? "", nodeId: a.node_id },
-                            )
-                          }
-                        >
-                          Make a card
-                        </button>
-                        <button
-                          type="button"
-                          className="link-button danger"
-                          onClick={() => void removeAnnotation(a.id)}
-                        >
-                          {isHighlight ? "Remove highlight" : "Delete note"}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
+                {items.map((a) => (
+                  <NoteCard key={a.id} a={a} />
+                ))}
               </ol>
             </section>
           ))}
+          <p className="hint notes-count">
+            {plural(annotations.filter((a) => a.end > a.start).length, "highlight")} ·{" "}
+            {plural(annotations.filter((a) => a.note).length, "note")}
+          </p>
         </>
       )}
+    </div>
+  );
+}
+
+/** A note as a comment: the highlighted words quiet above, your note in front. */
+function NoteCard({ a }: { a: Annotation }) {
+  const { editingId, setEditingId, updateNote, removeAnnotation, recolor, draftCard } = useStudy();
+  const isHighlight = a.end > a.start;
+  const editing = editingId === a.id;
+  const when = new Date(a.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  return (
+    <li className="comment" data-color={a.color}>
+      <div className="comment-head">
+        <span className={`comment-dot hl-${a.color}`} aria-hidden="true" />
+        <span className="comment-when">{when}</span>
+        <div className="comment-tools">
+          {!editing && (
+            <button type="button" className="icon-button" aria-label={a.note ? "Edit note" : "Add note"} title={a.note ? "Edit" : "Add note"} onClick={() => setEditingId(a.id)}>
+              <Pencil size={14} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Make a practice card"
+            title="Make a card"
+            onClick={() =>
+              draftCard(isHighlight ? { answer: a.quote, nodeId: a.node_id } : { question: a.note ?? "", nodeId: a.node_id })
+            }
+          >
+            <Layers size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="icon-button danger"
+            aria-label={isHighlight ? "Remove highlight" : "Delete note"}
+            title="Delete"
+            onClick={() => void removeAnnotation(a.id)}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {isHighlight && (
+        <a href={`#${a.node_id}`} className="comment-quote">
+          {truncate(a.quote, 160)}
+        </a>
+      )}
+      {editing ? (
+        <NoteEditor
+          initial={a.note ?? ""}
+          onSave={async (text) => {
+            await updateNote(a.id, text);
+            setEditingId(null);
+          }}
+          onCancel={() => setEditingId(null)}
+        />
+      ) : (
+        a.note && <p className="comment-text">{a.note}</p>
+      )}
+      {isHighlight && editing && (
+        <div className="swatches small" role="group" aria-label="Highlight color">
+          {COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`swatch hl-${c}`}
+              aria-label={c}
+              aria-pressed={a.color === c}
+              onClick={() => void recolor(a.id, c)}
+            />
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function NotesExport({ onWord, onPdf }: { onWord: () => void; onPdf: () => void }) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const pick = (run: () => void) => () => {
+    setOpen(false);
+    run();
+  };
+
+  return (
+    <div className="menu-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Export notes"
+        title="Export notes"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+      >
+        <Download size={16} aria-hidden="true" />
+      </button>
+      <ul id={menuId} className="menu menu-small" hidden={!open} role="list">
+        <li>
+          <button type="button" onClick={pick(onWord)}>
+            Word document (.docx)
+          </button>
+        </li>
+        <li>
+          <button type="button" onClick={pick(onPdf)}>
+            PDF
+          </button>
+        </li>
+      </ul>
     </div>
   );
 }
@@ -735,10 +686,10 @@ function NoteEditor({
         }}
       />
       <div className="row-end">
-        <button type="button" className="button button-plain" onClick={onCancel}>
+        <button type="button" className="button button-plain button-small" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="button">
+        <button type="submit" className="button button-small">
           Save
         </button>
       </div>
@@ -748,13 +699,11 @@ function NoteEditor({
 
 // --- Icons ---------------------------------------------------------------------------------
 
-function TabIcon({ tab }: { tab: PanelTab }) {
-  const props = { size: 20, "aria-hidden": true as const };
+function TabIcon({ tab, size }: { tab: PanelTab; size: number }) {
+  const props = { size, "aria-hidden": true as const };
   switch (tab) {
-    case "insights":
-      return <Lightbulb {...props} />;
-    case "chat":
-      return <MessageSquare {...props} />;
+    case "ai":
+      return <Sparkles {...props} />;
     case "notes":
       return <NotebookPen {...props} />;
     case "workspace":

@@ -2,7 +2,7 @@
  * Reading preferences.
  *
  * These are capabilities people choose, not "modes" tied to a disability
- * (README section 40). Each preference becomes a data attribute on <html>
+ * Each preference becomes a data attribute on <html>
  * (e.g. data-text-size="150"), and globals.css does the rest, so preferences
  * apply before the page is painted and work without client-side rendering.
  */
@@ -15,6 +15,9 @@ export type Preference = {
   options: { value: string; label: string }[];
   defaultValue: string;
 };
+
+/** Read-aloud speeds, as multiples of normal. */
+export const SPEECH_RATES = ["0.75", "1", "1.25", "1.5", "1.75", "2"];
 
 export const PREFERENCES: Preference[] = [
   {
@@ -34,9 +37,9 @@ export const PREFERENCES: Preference[] = [
     label: "Font",
     group: "Text",
     options: [
-      { value: "sans", label: "Clean (system font)" },
-      { value: "serif", label: "Book (serif)" },
-      { value: "wide", label: "Wide letters (Verdana)" },
+      { value: "sans", label: "Sans-serif" },
+      { value: "serif", label: "Serif" },
+      { value: "wide", label: "Wide (Verdana)" },
     ],
     defaultValue: "sans",
   },
@@ -66,7 +69,6 @@ export const PREFERENCES: Preference[] = [
     key: "width",
     label: "Reading width",
     group: "Layout",
-    hint: "Shorter lines are easier to track; wider pages show more at once.",
     options: [
       { value: "narrow", label: "Narrow" },
       { value: "medium", label: "Comfortable" },
@@ -79,7 +81,6 @@ export const PREFERENCES: Preference[] = [
     key: "contents",
     label: "Contents sidebar",
     group: "Layout",
-    hint: "Hide it to give the whole window to the text.",
     options: [
       { value: "show", label: "Show" },
       { value: "hide", label: "Hide" },
@@ -88,9 +89,8 @@ export const PREFERENCES: Preference[] = [
   },
   {
     key: "panel",
-    label: "Insights panel beside the text",
+    label: "Study panel beside the text",
     group: "Layout",
-    hint: "On wide screens. On smaller screens it opens over the page when you ask for it.",
     options: [
       { value: "show", label: "Show" },
       { value: "hide", label: "Hide" },
@@ -101,7 +101,7 @@ export const PREFERENCES: Preference[] = [
     key: "complexity",
     label: "Visual complexity",
     group: "Layout",
-    hint: "Reduced hides decorations and extra buttons; everything stays reachable from menus.",
+    hint: "Reduced hides decorations and extra buttons.",
     options: [
       { value: "standard", label: "Standard" },
       { value: "reduced", label: "Reduced" },
@@ -145,7 +145,7 @@ export const PREFERENCES: Preference[] = [
     key: "mathSpeech",
     label: "Equations in words",
     group: "Figures, tables and math",
-    hint: "Shows each equation read out in words under it (screen readers always get it).",
+
     options: [
       { value: "hide", label: "Only when asked" },
       { value: "show", label: "Under every equation" },
@@ -164,21 +164,16 @@ export const PREFERENCES: Preference[] = [
   },
   {
     key: "speechRate",
-    label: "Read-aloud speed",
+    label: "Playback speed",
     group: "Listening",
-    options: [
-      { value: "0.8", label: "Slower" },
-      { value: "1", label: "Normal speed" },
-      { value: "1.25", label: "Faster" },
-      { value: "1.5", label: "Fastest" },
-    ],
+    options: SPEECH_RATES.map((r) => ({ value: r, label: `${r}×` })),
     defaultValue: "1",
   },
   {
     key: "citations",
     label: "Citation marks in the text",
     group: "Source",
-    hint: "Marks like [12] open their reference when chosen. Hide them to read without interruptions.",
+    hint: "Marks like [12] open their reference.",
     options: [
       { value: "show", label: "Show" },
       { value: "hide", label: "Hide" },
@@ -189,7 +184,6 @@ export const PREFERENCES: Preference[] = [
     key: "pageMarkers",
     label: "Original page numbers",
     group: "Source",
-    hint: "Useful when citing a page.",
     options: [
       { value: "show", label: "Show" },
       { value: "hide", label: "Hide" },

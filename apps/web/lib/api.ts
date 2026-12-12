@@ -147,6 +147,12 @@ export const study = {
     id: string,
     body: { node_id?: string; level: ReadingLevel; count?: number; avoid?: string[] },
   ) => request<StudyResult<PracticeSet>>(`${docPath(id)}/practice`, json("POST", body)),
+  /** Figures matching what someone remembers about them, across their documents. */
+  findFigures: (query: string) =>
+    request<{ matches: { document_id: string; figure_id: string; why: string }[]; model: string }>(
+      "/figures/find",
+      json("POST", { query }),
+    ),
 };
 
 export type PracticeSet = {

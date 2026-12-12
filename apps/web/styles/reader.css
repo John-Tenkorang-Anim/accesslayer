@@ -171,9 +171,12 @@ mark.hl {
 }
 
 .doc-search { position: relative; display: flex; align-items: center; flex: 1 1 14rem; max-width: 26rem; margin: 0; }
-.doc-search input { padding-left: 2.1rem; padding-right: 4.5rem; min-height: 2.35rem; font-size: 0.9rem; }
+.doc-search input { padding-left: 2.1rem; padding-right: 10rem; min-height: 2.35rem; font-size: 0.9rem; }
+.doc-search input::-webkit-search-cancel-button { display: none; }
 .doc-search-icon { position: absolute; left: 0.7rem; color: var(--muted); pointer-events: none; }
-.doc-search-status { position: absolute; right: 2.2rem; font-size: 0.75rem; color: var(--muted); pointer-events: none; }
+.doc-search-tools { position: absolute; right: 0.2rem; display: flex; align-items: center; gap: 0; }
+.doc-search-tools .icon-button { width: 1.9rem; height: 1.9rem; min-height: 0; }
+.doc-search-status { font-size: 0.78rem; color: var(--muted); padding: 0 0.35rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .view-switch label { font-size: 0.82rem; }
 @media (max-width: 90rem) { .tool-label { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; } }
 @media (max-width: 79.99rem) { .panel-toggle { display: none !important; } }
@@ -626,3 +629,14 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / 0.6); }
 }
 /* The number of each row of a numbered system ("(47a)"), set like other equation numbers */
 .equation-math mtd.eq-tag mtext { font-family: var(--font-sans); font-size: 0.73em; color: var(--muted); }
+
+/* Read aloud and its playback speed */
+.read-aloud { display: inline-flex; align-items: center; gap: 0.1rem; }
+.speed-button { min-width: 2.75rem; justify-content: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.menu-small { min-width: 8rem; }
+.menu-small button { min-height: 2.25rem; font-weight: 500; }
+.menu-small button[aria-pressed="true"] { color: var(--accent); font-weight: 650; }
+
+/* AI actions carry the sparkle. */
+.ai-action { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ai-action svg { color: var(--ai); flex: none; }

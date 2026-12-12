@@ -19,12 +19,16 @@ Supported formats: PDF, EPUB, MOBI, FB2, XPS and plain text.
   (read with OCR when the figure is a picture).
 - **Provenance.** Every figure, table and equation links back to its region
   on the original page.
-- **Reading preferences**: text size, spacing, font, color themes, line
-  length and read-aloud, saved across documents.
-- **Study tools**: highlights and notes, editable and runnable code listings
-  (Python, R, JavaScript in the browser), and a calculating notebook.
-- **Optional AI help** (Claude): explanations at a chosen reading level,
-  questions about the document, and figure descriptions. It's off unless
+- **Settings** (the gear at the top right): text size, spacing, font, color
+  themes, line length, read-aloud playback speed, and the AI model.
+- **Search**: find words in a document as you type ("3 of 12"), and search
+  every figure you have in the Visual explorer.
+- **Study tools**: highlights and notes (export to Word or PDF), editable and
+  runnable code listings (Python, R, JavaScript in the browser), practice
+  cards and a calculating notebook.
+- **Optional AI help** (Claude), in one AI tab: explanations at a chosen
+  reading level, questions about the document, figure descriptions, and
+  finding a figure from a description. It's off unless
   configured, and AI text is always labeled and never replaces the original.
 - **Accounts**: each user sees only their own documents.
 
@@ -59,7 +63,8 @@ make test    # API tests and browser accessibility tests
 
 Settings are environment variables; see [.env.example](.env.example).
 
-- **AI:** open **Settings** in the app and enter an Anthropic API key, or set
+- **AI:** open **Settings** (the gear) → AI model and enter an Anthropic API
+  key (its account needs credit), or set
   `ACCESSLAYER_MODEL_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`.
 - **Accounts:** set `ACCESSLAYER_ALLOW_SIGNUP=false` to make the server
   private, and create users with

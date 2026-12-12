@@ -80,10 +80,7 @@ export function EquationBlock({ node, documentId }: { node: EquationNode; docume
           <summary>Say it in words</summary>
           <p>{node.spoken}</p>
           {!mathml && (
-            <p className="hint">
-              This one could not be rebuilt from the page, so it is shown as plain text. Compare
-              with the original if something looks off.
-            </p>
+            <p className="hint">Shown as text. Compare with the original.</p>
           )}
         </details>
         {tex && <CopyButton text={tex} label="Copy LaTeX" />}
