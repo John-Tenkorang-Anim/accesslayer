@@ -37,3 +37,24 @@ def test_rows_drawn_as_one_box_still_split_into_columns():
     (table,) = detect_tables(printed_web_table())
     assert table.header == HEADER
     assert table.rows == ROWS
+
+
+def test_a_table_without_rules_is_still_found():
+    # Pages of plain prose skip the table finder; aligned columns must not.
+    page = pymupdf.open().new_page()
+    for r, row in enumerate(
+        [["Item", "Count", "Share"], *[[f"Item {i}", str(i * 7), f"{i}%"] for i in range(1, 6)]]
+    ):
+        for c, value in enumerate(row):
+            page.insert_text((72 + c * 130, 100 + r * 16), value, fontsize=10)
+    (table,) = detect_tables(page)
+    assert table.rows[0] == ["Item 1", "7", "1%"]
+
+
+def test_plain_prose_is_not_searched_for_tables():
+    page = pymupdf.open().new_page()
+    for i in range(30):
+        page.insert_text(
+            (72, 80 + i * 14), "A line of ordinary prose that runs across the page.", fontsize=10
+        )
+    assert detect_tables(page) == []

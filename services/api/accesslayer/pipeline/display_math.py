@@ -30,6 +30,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pymupdf
@@ -315,11 +316,14 @@ def find_display_math(
         if not any(line.rect.overlap_ratio(r) > 0.5 for r in exclude)
     ]
     names = names or FontNames()
-    glyphs = _page_glyphs(page, names, body_family)
+    trace = page.get_texttrace()
     # Rows beside a big left brace are cases, whatever words they hold.
-    # The line just left of the brace ("x =") belongs with them.
+    # The line just left of the brace ("x =") belongs with them. Only the
+    # characters a brace can be made of are read here; every glyph is read
+    # only if the page turns out to hold math (most pages do not).
+    braces = _page_glyphs(page, names, body_family, trace, keep=_may_be_brace)
     cases: set[int] = set()
-    for brace in _brace_spans(glyphs, body_size):
+    for brace in _brace_spans(braces, body_size):
         for _, line in lines:
             middle_y = (line.rect.y0 + line.rect.y1) / 2
             if _NUMBER_ONLY.match(line.text.strip()) or not brace.y0 <= middle_y <= brace.y1:
@@ -346,6 +350,7 @@ def find_display_math(
     if not regions:
         return []
 
+    glyphs = _page_glyphs(page, names, body_family, trace)
     rules = _rules(page)
     found: list[DisplayMath] = []
     used: set[int] = set()
@@ -777,9 +782,20 @@ def _rules(page: pymupdf.Page) -> list[Rect]:
 # --- Glyphs ---------------------------------------------------------------------------
 
 
-def _page_glyphs(page: pymupdf.Page, names: FontNames, body_family: str) -> list[Item]:
+def _may_be_brace(uc: int, font: str) -> bool:
+    """A "{" or a piece of one: TeX's extension font, private-use or unknown codes."""
+    return uc in (0x7B, 0xFFFD) or 0xE000 <= uc <= 0xF8FF or "CMEX" in font.upper()
+
+
+def _page_glyphs(
+    page: pymupdf.Page,
+    names: FontNames,
+    body_family: str,
+    trace: list[dict],
+    keep: Callable[[int, str], bool] | None = None,
+) -> list[Item]:
     items: list[Item] = []
-    for span in page.get_texttrace():
+    for span in trace:
         font = span.get("font", "")
         size = float(span.get("size", 10.0))
         if size < 1.0:
@@ -790,7 +806,7 @@ def _page_glyphs(page: pymupdf.Page, names: FontNames, body_family: str) -> list
         italic = bool(_ITALIC_FONT.search(font)) or bool(span.get("flags", 0) & 2)
         math_font = bool(MATH_FONT.search(font))
         for uc, gid, origin, bbox in span["chars"]:
-            if uc in (32, 160, 9):
+            if uc in (32, 160, 9) or (keep is not None and not keep(uc, font)):
                 continue
             item = _glyph(page, names, font, size, uc, gid, origin, bbox, italic, math_font)
             if item is not None and uc == 0x2D and not math_font:

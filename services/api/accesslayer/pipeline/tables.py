@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 import pymupdf
 
@@ -33,8 +34,13 @@ class DetectedTable:
 
 
 def detect_tables(page: pymupdf.Page) -> list[DetectedTable]:
+    paths = page.get_drawings()
+    if not _has_ruling(paths) and not _has_gapped_rows(page):
+        # Plain prose: skip the finder, which runs a layout model on the page
+        # (most of the pipeline's time on long documents).
+        return []
     try:
-        found = page.find_tables()
+        found = page.find_tables(paths=paths)
     except Exception as exc:  # the finder can fail on unusual drawing commands
         log.warning("Table detection failed on page %s: %s", page.number + 1, exc)
         return []
@@ -70,6 +76,37 @@ def detect_tables(page: pymupdf.Page) -> list[DetectedTable]:
             continue
         tables.append(DetectedTable(rect=Rect.from_any(table.bbox), header=header, rows=rows))
     return tables
+
+
+def _has_ruling(paths: list[dict]) -> bool:
+    """True if the page draws at least two lines or boxes a table could use."""
+    edges = 0
+    for path in paths:
+        for item in path["items"]:
+            if item[0] == "l":
+                edges += abs(item[1].x - item[2].x) > 10 or abs(item[1].y - item[2].y) > 10
+            elif item[0] in ("re", "qu"):
+                edges += 2
+            if edges >= 2:
+                return True
+    return False
+
+
+def _has_gapped_rows(page: pymupdf.Page) -> bool:
+    """True if two or more rows of text have a gap several characters wide, as
+    a table without rules does between its columns. Prose has none (a
+    two-column page does, so it is always searched)."""
+    rows: dict[int, list[tuple[float, float, float]]] = {}
+    for x0, y0, x1, y1, *_ in page.get_text("words"):
+        rows.setdefault(round(y1 / 3), []).append((x0, x1, y1 - y0))
+    gapped = 0
+    for words in rows.values():
+        words.sort()
+        if any(nxt[0] - cur[1] > 2.5 * cur[2] for cur, nxt in pairwise(words)):
+            gapped += 1
+            if gapped >= 2:
+                return True
+    return False
 
 
 def _rows_collapsed(rows: list[list[str]]) -> bool:
