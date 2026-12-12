@@ -81,19 +81,7 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
     [header, node.rows],
   );
   const numeric = stats.filter((s) => s !== null);
-  // Largest size in each numeric column, for the bar under each value.
-  const scale = new Map(numeric.map((s) => [s.column, Math.max(...s.values.map(Math.abs)) || 1]));
-
-  function bar(column: number, cell: string) {
-    const max = scale.get(column);
-    const value = parseNumber(cell);
-    if (max === undefined || value === null) return null;
-    return (
-      <span className="cell-bar" aria-hidden="true">
-        <span style={{ width: `${Math.max((Math.abs(value) / max) * 100, 2)}%` }} />
-      </span>
-    );
-  }
+  const numericColumns = new Set(numeric.map((s) => s.column));
 
   function toggleSort(column: number) {
     setSort((current) =>
@@ -144,7 +132,7 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
                       key={i}
                       scope="col"
                       aria-sort={sort?.column === i ? sort.direction : undefined}
-                      data-numeric={scale.has(i) || undefined}
+                      data-numeric={numericColumns.has(i) || undefined}
                       data-sorted={sort?.column === i || undefined}
                     >
                       <button type="button" className="sort-button" onClick={() => toggleSort(i)}>
@@ -178,7 +166,6 @@ export function TableBlock({ node, documentId }: { node: TableNode; documentId: 
                           data-sorted={sort?.column === c || undefined}
                         >
                           {row[c] ?? ""}
-                          {bar(c, row[c] ?? "")}
                         </td>
                       ),
                     )}
